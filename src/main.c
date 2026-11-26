@@ -1,0 +1,682 @@
+/* Aurora Launcher - bucle principal
+ *
+ * Toda la pantalla se dibuja por software en una imagen de 1280x720 y se envía
+ * entera a la GPU una vez por fotograma.
+ *
+ * Controles (mando vía SDL GameController; teclado entre paréntesis, para pruebas):
+ *   Izquierda/Derecha, stick   girar la órbita            (flechas)
+ *   L1 / R1                    cambiar de pestaña         (Q / E)
+ *   X                          abrir                      (Intro)
+ *   Cuadrado                   favorito                   (F)
+ *   Triángulo                  recargar tema              (T)
+ *   OPTIONS                    menú de Opciones           (Tab)
+ *   O                          volver al inicio de PS5    (Esc)
+ */
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/statvfs.h>
+
+#include "gfx.h"
+#include "launch.h"
+#include "library.h"
+#include "theme.h"
+#include "ui.h"
+
+#define THEME_PATH    AURORA_DIR "/theme.ini"
+#define SETTINGS_PATH AURORA_DIR "/settings.ini"
+#define HOME_ID       "HOME"
+#define RESCAN_ID     "RESCAN"
+
+static game_t games[LIB_MAX];
+static int    game_count;
+static game_t *items[LIB_MAX];
+
+/* Ajustes que se cambian desde el menú de Opciones */
+static const SDL_Color ACCENTS[] = { {0xFF,0xB4,0x5C,0xFF}, {0x8F,0xD3,0xFF,0xFF},
+                                     {0xC6,0xA8,0xFF,0xFF}, {0xF2,0xF2,0xF2,0xFF} };
+static const char *ACCENT_NAMES[] = { "Ámbar", "Cian", "Lila", "Blanco" };
+static const int   ART_LEVELS[]   = { 40, 90, 0 };
+static const char *ART_NAMES[]    = { "Arte tenue", "Arte visible", "Sin arte" };
+static const char *SORT_NAMES[]   = { "Nombre (A-Z)", "Favoritos primero" };
+static const int   GLASS_TINTS[]  = { 0, 40, 90 };
+static const int   GLASS_BLUR[]   = { 0, 1, 1 };
+static const char *GLASS_NAMES[]  = { "Líquido", "Medio", "Esmerilado" };
+static const char *CASE_NAMES[]   = { "Automático", "Azul", "Negro" };
+static const char *LAYOUT_NAMES[] = { "Órbita", "Editorial", "Constelación", "Sistema solar", "Clásico" };
+#define LAYOUT_N      5
+#define LAYOUT_CLASSIC 4
+static const char *FOLDER_PRESETS[] = { "Acción", "Aventura", "Carreras", "Deportes", "Shooters", "Lucha",
+                                        "Rol", "Terror", "Plataformas", "Familiar", "Retro", "Multijugador",
+                                        "Pendientes", "Terminados", "Multimedia", "Utilidades" };
+#define FOLDER_PRESETS_N (int)(sizeof(FOLDER_PRESETS) / sizeof(FOLDER_PRESETS[0]))
+#define FOLDERS_PATH AURORA_DIR "/folders.txt"
+static game_t folder_items[32];
+
+static struct { int accent, art, sort, glass, cases, layout; } settings;
+
+enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_ART, OPT_GLASS, OPT_CASE, OPT_SORT, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
+
+#define AUTOSTART_PATH AURORA_DIR "/autostart"
+#define DIRECT_PATH    AURORA_DIR "/direct"    /* homebrew.js abre Aurora al cargar la lista */
+
+static int flag_on(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f) return 0;
+  fclose(f);
+  return 1;
+}
+
+static void flag_set(const char *path, int on) {
+  if (on) { FILE *f = fopen(path, "w"); if (f) fclose(f); }
+  else remove(path);
+}
+
+static int autostart_on(void) {
+  FILE *f = fopen(AUTOSTART_PATH, "r");
+  if (!f) return 0;
+  fclose(f);
+  return 1;
+}
+
+static void autostart_set(int on) {
+  if (on) { FILE *f = fopen(AUTOSTART_PATH, "w"); if (f) fclose(f); }
+  else remove(AUTOSTART_PATH);
+}
+
+static void load_settings(void) {
+  char line[64];
+  FILE *f = fopen(SETTINGS_PATH, "r");
+  if (!f) return;
+  while (fgets(line, sizeof(line), f)) {
+    sscanf(line, "accent=%d", &settings.accent);
+    sscanf(line, "art=%d", &settings.art);
+    sscanf(line, "sort=%d", &settings.sort);
+    sscanf(line, "glass=%d", &settings.glass);
+    sscanf(line, "case=%d", &settings.cases);
+    sscanf(line, "layout=%d", &settings.layout);
+  }
+  fclose(f);
+  if (settings.accent < 0 || settings.accent > 3) settings.accent = 0;
+  if (settings.art < 0 || settings.art > 2) settings.art = 0;
+  if (settings.sort < 0 || settings.sort > 1) settings.sort = 0;
+  if (settings.glass < 0 || settings.glass > 2) settings.glass = 0;
+  if (settings.cases < 0 || settings.cases > 2) settings.cases = 0;
+  if (settings.layout < 0 || settings.layout >= LAYOUT_N) settings.layout = 0;
+}
+
+static void save_settings(void) {
+  FILE *f = fopen(SETTINGS_PATH, "w");
+  if (!f) return;
+  fprintf(f, "accent=%d\nart=%d\nsort=%d\nglass=%d\ncase=%d\nlayout=%d\n", settings.accent,
+          settings.art, settings.sort, settings.glass, settings.cases, settings.layout);
+  fclose(f);
+}
+
+static void apply_settings(theme_t *t) {
+  t->accent = ACCENTS[settings.accent];
+  t->art_alpha = ART_LEVELS[settings.art];
+  t->glass_tint = GLASS_TINTS[settings.glass];
+  t->glass_blur = GLASS_BLUR[settings.glass];
+  t->case_mode = settings.cases;
+  t->layout = settings.layout;
+}
+
+static void load_theme(theme_t *t, fonts_t *f) {
+  theme_defaults(t);
+  if (theme_load(t, THEME_PATH)) theme_load(t, "theme.ini"); /* copia de la carpeta del homebrew */
+  apply_settings(t);
+  ui_fonts_close(f);
+  if (ui_fonts_open(f, t)) fprintf(stderr, "aurora: no se pudo abrir la fuente %s\n", t->font);
+}
+
+/* Icono generado: círculo de color con texto, para las entradas de Sistema. */
+static int add_system_entry(SDL_Renderer *r, const theme_t *t, game_t *g, const char *id,
+                            const char *name, const char *l1, const char *l2, SDL_Color bg) {
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 512, 512, 32, SDL_PIXELFORMAT_ARGB8888);
+  TTF_Font *big = TTF_OpenFont(t->font_bold, 90);
+  if (!s) return 0;
+  SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, bg.r, bg.g, bg.b, 255));
+  if (big) {
+    const char *lines[] = { l1, l2 };
+    for (int i = 0; i < 2; i++) {
+      SDL_Surface *txt = lines[i] ? TTF_RenderUTF8_Blended(big, lines[i], t->bg) : NULL;
+      if (txt) {
+        SDL_Rect dst = { (512 - txt->w) / 2, 150 + i * 110, txt->w, txt->h };
+        SDL_BlitSurface(txt, NULL, s, &dst);
+        SDL_FreeSurface(txt);
+      }
+    }
+    TTF_CloseFont(big);
+  }
+  memset(g, 0, sizeof(*g));
+  snprintf(g->title_id, sizeof(g->title_id), "%s", id);
+  snprintf(g->name, sizeof(g->name), "%s", name);
+  g->category = CAT_SYSTEM;
+  SDL_Surface *rs = gfx_round(s, 160);
+  g->round = rs ? SDL_CreateTextureFromSurface(r, rs) : NULL;
+  if (rs) SDL_FreeSurface(rs);
+  g->icon = SDL_CreateTextureFromSurface(r, s);
+  SDL_FreeSurface(s);
+  return 1;
+}
+
+static void load_folders(void);
+
+static void scan(SDL_Renderer *r, const theme_t *t) {
+  SDL_Color blue = { 0x8F, 0xD3, 0xFF, 0xFF };
+  library_free(games, game_count);
+  game_count = library_scan(r, games, LIB_MAX - 2);
+  game_count += add_system_entry(r, t, &games[game_count], HOME_ID, "Inicio de PS5",
+                                 "INICIO", "PS5", t->accent);
+  game_count += add_system_entry(r, t, &games[game_count], RESCAN_ID, "Volver a escanear",
+                                 "ESCA", "NEAR", blue);
+  library_load_favorites(games, game_count);
+  load_folders();
+}
+
+static int by_fav_then_name(const void *a, const void *b) {
+  const game_t *x = *(game_t * const *)a, *y = *(game_t * const *)b;
+  if (settings.sort == 1 && x->fav != y->fav) return y->fav - x->fav;
+  return strcasecmp(x->name, y->name);
+}
+
+/* ---------- carpetas (diseño Clásico) ----------
+ * /data/aurora/folders.txt: una línea "TITLEID|Carpeta" por juego. */
+static void load_folders(void) {
+  char line[96];
+  FILE *f = fopen(FOLDERS_PATH, "r");
+  if (!f) return;
+  while (fgets(line, sizeof(line), f)) {
+    char *bar = strchr(line, '|');
+    if (!bar) continue;
+    *bar = 0;
+    char *name = bar + 1;
+    name[strcspn(name, "\r\n")] = 0;
+    for (int i = 0; i < game_count; i++)
+      if (!strcmp(games[i].title_id, line)) snprintf(games[i].folder, sizeof(games[i].folder), "%s", name);
+  }
+  fclose(f);
+}
+
+static void save_folders(void) {
+  FILE *f = fopen(FOLDERS_PATH, "w");
+  if (!f) return;
+  for (int i = 0; i < game_count; i++)
+    if (games[i].folder[0]) fprintf(f, "%s|%s\n", games[i].title_id, games[i].folder);
+  fclose(f);
+}
+
+/* Nombres de carpeta en uso (todas las pestañas), sin repetir. */
+static int folder_names(const char *out[], int max) {
+  int n = 0;
+  for (int i = 0; i < game_count && n < max; i++) {
+    if (!games[i].folder[0]) continue;
+    int dup = 0;
+    for (int k = 0; k < n; k++) if (!strcmp(out[k], games[i].folder)) dup = 1;
+    if (!dup) out[n++] = games[i].folder;
+  }
+  return n;
+}
+
+/* Rellena la lista de la pestaña y cuenta cada pestaña. En el diseño Clásico
+ * agrupa en carpetas: primero las carpetas y después los juegos sueltos; con una
+ * carpeta abierta, solo su contenido. */
+static void build_view(view_t *v) {
+  static game_t *tmp[LIB_MAX];
+  int n = 0, classic = settings.layout == LAYOUT_CLASSIC && v->tab != CAT_SYSTEM;
+  memset(v->tab_counts, 0, sizeof(v->tab_counts));
+  v->items = items;
+  v->count = 0;
+  for (int i = 0; i < game_count; i++) {
+    v->tab_counts[games[i].category]++;
+    if (games[i].category == v->tab) tmp[n++] = &games[i];
+  }
+  if (v->tab != CAT_SYSTEM) qsort(tmp, n, sizeof(game_t *), by_fav_then_name);
+
+  if (!classic) {
+    v->folder[0] = 0;
+    memcpy(items, tmp, n * sizeof(game_t *));
+    v->count = n;
+  } else if (v->folder[0]) {
+    for (int i = 0; i < n; i++) if (!strcmp(tmp[i]->folder, v->folder)) items[v->count++] = tmp[i];
+    if (!v->count) { v->folder[0] = 0; build_view(v); return; }   /* se ha quedado vacía */
+  } else {
+    int nf = 0;
+    for (int i = 0; i < n; i++) {                         /* carpetas, en orden alfabético */
+      if (!tmp[i]->folder[0]) continue;
+      int k;
+      for (k = 0; k < nf; k++) if (!strcmp(folder_items[k].name, tmp[i]->folder)) break;
+      if (k == nf) {
+        if (nf == (int)(sizeof(folder_items) / sizeof(folder_items[0]))) continue;
+        memset(&folder_items[nf], 0, sizeof(game_t));
+        snprintf(folder_items[nf].name, sizeof(folder_items[nf].name), "%s", tmp[i]->folder);
+        snprintf(folder_items[nf].title_id, sizeof(folder_items[nf].title_id), "CARPETA");
+        folder_items[nf].category = v->tab;
+        folder_items[nf].is_folder = 1;
+        folder_items[nf].art_lum = -1;
+        nf++;
+      }
+      game_t *fd = &folder_items[k];
+      if (fd->members < 4) fd->mini[fd->members] = tmp[i]->tile ? tmp[i]->tile : tmp[i]->icon;
+      fd->members++;
+    }
+    for (int a = 0; a < nf; a++)
+      for (int b = a + 1; b < nf; b++)
+        if (strcasecmp(folder_items[a].name, folder_items[b].name) > 0) {
+          game_t t = folder_items[a]; folder_items[a] = folder_items[b]; folder_items[b] = t;
+        }
+    for (int k = 0; k < nf; k++) items[v->count++] = &folder_items[k];
+    for (int i = 0; i < n; i++) if (!tmp[i]->folder[0]) items[v->count++] = tmp[i];
+  }
+  if (v->sel >= v->count) v->sel = v->count ? v->count - 1 : 0;
+}
+
+/* Submenú "Mover a carpeta": Sin carpeta, las carpetas que hay y una nueva. */
+static game_t *move_target;
+static int     move_new;           /* índice en FOLDER_PRESETS para "Nueva carpeta" */
+static const char *move_names[12];
+static int     move_n;
+
+static void fill_move(view_t *v) {
+  move_n = folder_names(move_names, 12);
+  v->opts_n = 0;
+  v->opts[v->opts_n].label = "Sin carpeta";
+  snprintf(v->opts[v->opts_n++].value, 48, "%s", move_target && !move_target->folder[0] ? "✓" : "");
+  for (int i = 0; i < move_n && v->opts_n < OPT_MAX - 1; i++) {
+    v->opts[v->opts_n].label = move_names[i];
+    snprintf(v->opts[v->opts_n++].value, 48, "%s",
+             move_target && !strcmp(move_target->folder, move_names[i]) ? "✓" : "");
+  }
+  v->opts[v->opts_n].label = "Nueva carpeta";
+  snprintf(v->opts[v->opts_n++].value, 48, "‹ %s ›", FOLDER_PRESETS[move_new]);
+  if (v->opts_cur >= v->opts_n) v->opts_cur = v->opts_n - 1;
+}
+
+static void fill_options(view_t *v) {
+  static const char *labels[OPT_N] = { "Diseño", "Mover a carpeta", "Color de acento", "Fondo", "Cristal", "Estuche", "Ordenar por", "Abrir al arrancar", "Apertura directa",
+                                       "Volver a escanear", "Recargar tema", "Inicio de PS5" };
+  v->opts_n = OPT_N;
+  v->opts_title = NULL;
+  for (int i = 0; i < OPT_N; i++) { v->opts[i].label = labels[i]; v->opts[i].value[0] = 0; }
+  snprintf(v->opts[OPT_LAYOUT].value, 48, "‹ %s ›", LAYOUT_NAMES[settings.layout]);
+  {
+    const game_t *g = v->count ? v->items[v->sel] : NULL;
+    snprintf(v->opts[OPT_FOLDER].value, 48, "%s",
+             !g || g->is_folder || g->category == CAT_SYSTEM ? "—" : g->folder[0] ? g->folder : "Sin carpeta");
+  }
+  snprintf(v->opts[OPT_ACCENT].value, 48, "‹ %s ›", ACCENT_NAMES[settings.accent]);
+  snprintf(v->opts[OPT_ART].value, 48, "‹ %s ›", ART_NAMES[settings.art]);
+  snprintf(v->opts[OPT_SORT].value, 48, "‹ %s ›", SORT_NAMES[settings.sort]);
+  snprintf(v->opts[OPT_GLASS].value, 48, "‹ %s ›", GLASS_NAMES[settings.glass]);
+  snprintf(v->opts[OPT_CASE].value, 48, "‹ %s ›", CASE_NAMES[settings.cases]);
+  snprintf(v->opts[OPT_AUTOSTART].value, 48, "‹ %s ›", autostart_on() ? "Sí" : "No");
+  snprintf(v->opts[OPT_DIRECT].value, 48, "‹ %s ›", flag_on(DIRECT_PATH) ? "Sí" : "No");
+  snprintf(v->opts[OPT_RESCAN].value, 48, "%d títulos", game_count - 2);
+}
+
+static void read_system_info(view_t *v) {
+  struct ifaddrs *ifa, *i;
+  struct statvfs st;
+  v->ip[0] = 0;
+  if (getifaddrs(&ifa) == 0) {
+    for (i = ifa; i; i = i->ifa_next) {
+      if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !strncmp(i->ifa_name, "lo", 2)) continue;
+      inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, v->ip, sizeof(v->ip));
+      if (strncmp(v->ip, "0.", 2)) break;
+      v->ip[0] = 0;
+    }
+    freeifaddrs(ifa);
+  }
+  v->free_space[0] = 0;
+  if (statvfs("/user", &st) == 0)
+    snprintf(v->free_space, sizeof(v->free_space), "Libre %.0f GB",
+             (double)st.f_bavail * st.f_frsize / 1e9);
+}
+
+int main(int argc, char **argv) {
+  int trig_l = 0, trig_r = 0;
+  if (!flag_on(AURORA_DIR "/direct_init")) {           /* 0.18: apertura directa activada de serie */
+    flag_set(DIRECT_PATH, 1);
+    flag_set(AURORA_DIR "/direct_init", 1);
+  }
+  SDL_Window *win;
+  SDL_Renderer *screen, *ren;
+  SDL_Surface *canvas;
+  SDL_Texture *frame;
+  theme_t theme;
+  fonts_t fonts = { 0 };
+  view_t view;
+  anim_t anim;
+  int running = 1;
+  Uint32 last, status_until = 0, info_at = 0;
+
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS)) {
+    fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+    return 1;
+  }
+  IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  TTF_Init();
+
+  win = SDL_CreateWindow("Aurora", 0, 0, 1920, 1080, SDL_WINDOW_FULLSCREEN);
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+  screen = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);
+  if (!screen) screen = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+  canvas = SDL_CreateRGBSurfaceWithFormat(0, UI_W, UI_H, 32, SDL_PIXELFORMAT_ARGB8888);
+  ren = canvas ? SDL_CreateSoftwareRenderer(canvas) : NULL;
+  frame = screen ? SDL_CreateTexture(screen, SDL_PIXELFORMAT_ARGB8888,
+                                     SDL_TEXTUREACCESS_STREAMING, UI_W, UI_H) : NULL;
+  if (!win || !screen || !ren || !frame) {
+    fprintf(stderr, "ventana/renderer: %s\n", SDL_GetError());
+    return 1;
+  }
+  SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+  /* la imagen final se copia tal cual: sin mezclar su canal alfa con lo que
+   * haya en pantalla (en la PS5 se mezclaba con blanco y todo se aclaraba) */
+  SDL_SetTextureBlendMode(frame, SDL_BLENDMODE_NONE);
+  SDL_SetRenderDrawColor(screen, 0, 0, 0, 255);
+
+  for (int i = 0; i < SDL_NumJoysticks(); i++)
+    if (SDL_IsGameController(i)) SDL_GameControllerOpen(i);
+
+  load_settings();
+  load_theme(&theme, &fonts);
+
+  ui_draw_loading(ren, &theme, &fonts, "Cargando biblioteca...");
+  SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
+  SDL_RenderCopy(screen, frame, NULL, NULL);
+  SDL_RenderPresent(screen);
+
+  memset(&view, 0, sizeof(view));
+  memset(&anim, 0, sizeof(anim));
+  scan(ren, &theme);
+  view.tab = CAT_GAME;
+  build_view(&view);
+  fill_options(&view);
+  read_system_info(&view);
+  ui_anim_init(&anim, view.sel);
+  last = SDL_GetTicks();
+
+  while (running) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      int btn = -1;
+      if (e.type == SDL_QUIT) running = 0;
+      else if (e.type == SDL_CONTROLLERDEVICEADDED) SDL_GameControllerOpen(e.cdevice.which);
+      else if (e.type == SDL_CONTROLLERBUTTONDOWN) btn = e.cbutton.button;
+      else if (e.type == SDL_KEYDOWN) {
+        switch (e.key.keysym.sym) {
+          case SDLK_LEFT:   btn = SDL_CONTROLLER_BUTTON_DPAD_LEFT; break;
+          case SDLK_RIGHT:  btn = SDL_CONTROLLER_BUTTON_DPAD_RIGHT; break;
+          case SDLK_UP:     btn = SDL_CONTROLLER_BUTTON_DPAD_UP; break;
+          case SDLK_DOWN:   btn = SDL_CONTROLLER_BUTTON_DPAD_DOWN; break;
+          case SDLK_RETURN: btn = SDL_CONTROLLER_BUTTON_A; break;
+          case SDLK_ESCAPE: btn = SDL_CONTROLLER_BUTTON_B; break;
+          case SDLK_x:      trig_l = trig_r = 1; break;     /* pruebas en PC: X = L2+R2 */
+          case SDLK_f:      btn = SDL_CONTROLLER_BUTTON_X; break;
+          case SDLK_t:      btn = SDL_CONTROLLER_BUTTON_Y; break;
+          case SDLK_TAB:    btn = SDL_CONTROLLER_BUTTON_START; break;
+          case SDLK_q:      btn = SDL_CONTROLLER_BUTTON_LEFTSHOULDER; break;
+          case SDLK_e:      btn = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER; break;
+        }
+      } else if (e.type == SDL_CONTROLLERAXISMOTION &&
+                 (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ||
+                  e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+        int down = e.caxis.value > 16000;                 /* L2 / R2: mantener ambos para salir */
+        if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) trig_l = down; else trig_r = down;
+        continue;
+      } else if (e.type == SDL_CONTROLLERAXISMOTION &&
+                 (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)) {
+        static int held = 0;
+        int horiz = e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX;
+        if (e.caxis.value < -20000 && !held) {
+          btn = horiz ? SDL_CONTROLLER_BUTTON_DPAD_LEFT : SDL_CONTROLLER_BUTTON_DPAD_UP; held = 1;
+        } else if (e.caxis.value > 20000 && !held) {
+          btn = horiz ? SDL_CONTROLLER_BUTTON_DPAD_RIGHT : SDL_CONTROLLER_BUTTON_DPAD_DOWN; held = 1;
+        } else if (e.caxis.value > -8000 && e.caxis.value < 8000) held = 0;
+      }
+      if (btn < 0) continue;
+
+      /* animación del botón pulsado en el mando de la pantalla */
+      switch (btn) {
+        case SDL_CONTROLLER_BUTTON_A:             ui_anim_press(&anim, BTN_X); break;
+        case SDL_CONTROLLER_BUTTON_B:             ui_anim_press(&anim, BTN_CIR); break;
+        case SDL_CONTROLLER_BUTTON_X:             ui_anim_press(&anim, BTN_SQ); break;
+        case SDL_CONTROLLER_BUTTON_Y:             ui_anim_press(&anim, BTN_TRI); break;
+        case SDL_CONTROLLER_BUTTON_START:         ui_anim_press(&anim, BTN_OPT); break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  ui_anim_press(&anim, BTN_L1); break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: ui_anim_press(&anim, BTN_R1); break;
+        default:                                  ui_anim_press(&anim, -1); break;
+      }
+
+      if (view.opts_open && view.opts_title) {           /* ---- submenú Mover a carpeta ---- */
+        int last = view.opts_n - 1;
+        switch (btn) {
+          case SDL_CONTROLLER_BUTTON_DPAD_UP:   if (view.opts_cur > 0) view.opts_cur--; break;
+          case SDL_CONTROLLER_BUTTON_DPAD_DOWN: if (view.opts_cur < last) view.opts_cur++; break;
+          case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+          case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+            if (view.opts_cur == last)
+              move_new = (move_new + (btn == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? 1 : FOLDER_PRESETS_N - 1))
+                         % FOLDER_PRESETS_N;
+            break;
+          case SDL_CONTROLLER_BUTTON_B:          /* volver a Opciones */
+            view.opts_cur = OPT_FOLDER;
+            fill_options(&view);
+            continue;
+          case SDL_CONTROLLER_BUTTON_START:
+            view.opts_open = 0;
+            continue;
+          case SDL_CONTROLLER_BUTTON_A: {
+            const char *dest = view.opts_cur == 0 ? "" : view.opts_cur == last
+                               ? FOLDER_PRESETS[move_new] : move_names[view.opts_cur - 1];
+            static char msg[64];
+            game_t *g = move_target;
+            snprintf(g->folder, sizeof(g->folder), "%s", dest);
+            save_folders();
+            build_view(&view);
+            for (int i = 0; i < view.count; i++)
+              if (view.items[i] == g || (view.items[i]->is_folder && !strcmp(view.items[i]->name, dest)))
+                view.sel = i;
+            ui_anim_init(&anim, view.sel);
+            snprintf(msg, sizeof(msg), dest[0] ? "Movido a «%s»" : "Sacado de la carpeta", dest);
+            view.status = msg; status_until = SDL_GetTicks() + 2500;
+            view.opts_open = 0;
+            continue;
+          }
+        }
+        fill_move(&view);
+        continue;
+      }
+
+      if (view.opts_open) {                              /* ---- menú de Opciones ---- */
+        int change = 0;
+        switch (btn) {
+          case SDL_CONTROLLER_BUTTON_DPAD_UP:   if (view.opts_cur > 0) view.opts_cur--; break;
+          case SDL_CONTROLLER_BUTTON_DPAD_DOWN: if (view.opts_cur < view.opts_n - 1) view.opts_cur++; break;
+          case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  change = -1; break;
+          case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+          case SDL_CONTROLLER_BUTTON_A:          change = 1; break;
+          case SDL_CONTROLLER_BUTTON_B:
+          case SDL_CONTROLLER_BUTTON_START:      view.opts_open = 0; break;
+        }
+        if (change) {
+          switch (view.opts_cur) {
+            case OPT_LAYOUT:
+              settings.layout = (settings.layout + change + LAYOUT_N) % LAYOUT_N;
+              apply_settings(&theme);
+              view.folder[0] = 0;
+              build_view(&view);
+              ui_anim_init(&anim, view.sel);
+              break;
+            case OPT_FOLDER:
+              if (view.count && !view.items[view.sel]->is_folder &&
+                  view.items[view.sel]->category != CAT_SYSTEM) {
+                move_target = view.items[view.sel];
+                move_new = 0;
+                view.opts_title = "Mover a carpeta";
+                view.opts_cur = 0;
+                fill_move(&view);
+                continue;
+              }
+              break;
+            case OPT_ACCENT: settings.accent = (settings.accent + change + 4) % 4; break;
+            case OPT_ART:    settings.art = (settings.art + change + 3) % 3; break;
+            case OPT_GLASS:  settings.glass = (settings.glass + change + 3) % 3; break;
+            case OPT_CASE:   settings.cases = (settings.cases + change + 3) % 3; break;
+            case OPT_SORT:   settings.sort = !settings.sort; build_view(&view); break;
+            case OPT_AUTOSTART:
+              autostart_set(!autostart_on());
+              view.status = autostart_on() ? "Aurora se abrirá al arrancar" : "Inicio automático desactivado";
+              status_until = SDL_GetTicks() + 2500;
+              break;
+            case OPT_DIRECT:
+              flag_set(DIRECT_PATH, !flag_on(DIRECT_PATH));
+              view.status = flag_on(DIRECT_PATH) ? "Homebrew Launcher abrirá Aurora directamente"
+                                                 : "Homebrew Launcher mostrará la lista";
+              status_until = SDL_GetTicks() + 3000;
+              break;
+            case OPT_RESCAN:
+              ui_draw_loading(ren, &theme, &fonts, "Escaneando...");
+              SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
+              SDL_RenderCopy(screen, frame, NULL, NULL);
+              SDL_RenderPresent(screen);
+              scan(ren, &theme);
+              library_bg_forget();
+              build_view(&view);
+              ui_anim_init(&anim, view.sel);
+              view.status = "Biblioteca actualizada"; status_until = SDL_GetTicks() + 2500;
+              break;
+            case OPT_THEME:
+              load_theme(&theme, &fonts);
+              view.status = "Tema recargado"; status_until = SDL_GetTicks() + 2500;
+              break;
+            case OPT_HOME:
+              launch_request("EXIT");
+              running = 0;
+              break;
+          }
+          apply_settings(&theme);
+          save_settings();
+        }
+        fill_options(&view);
+        continue;
+      }
+
+      switch (btn) {                                      /* ---- órbita ---- */
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  if (view.sel > 0) view.sel--; break;
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (view.sel < view.count - 1) view.sel++; break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+          view.tab = (view.tab + (btn == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER ? 1 : CAT_COUNT - 1)) % CAT_COUNT;
+          view.sel = 0;
+          view.folder[0] = 0;
+          build_view(&view);
+          ui_anim_init(&anim, 0);
+          break;
+        case SDL_CONTROLLER_BUTTON_X:
+          if (view.count && view.items[view.sel]->category != CAT_SYSTEM && !view.items[view.sel]->is_folder) {
+            game_t *g = view.items[view.sel];
+            g->fav = !g->fav;
+            library_save_favorites(games, game_count);
+            view.status = g->fav ? "Añadido a favoritos" : "Quitado de favoritos";
+            status_until = SDL_GetTicks() + 2000;
+            if (settings.sort == 1) {           /* mantener la selección tras reordenar */
+              build_view(&view);
+              for (int i = 0; i < view.count; i++) if (view.items[i] == g) view.sel = i;
+              ui_anim_init(&anim, view.sel);
+            }
+          }
+          break;
+        case SDL_CONTROLLER_BUTTON_Y:
+          load_theme(&theme, &fonts);
+          view.status = "Tema recargado"; status_until = SDL_GetTicks() + 2000;
+          break;
+        case SDL_CONTROLLER_BUTTON_START:
+          view.opts_open = 1; view.opts_cur = 0;
+          fill_options(&view);
+          break;
+        case SDL_CONTROLLER_BUTTON_B:
+          if (view.folder[0]) {                 /* salir de la carpeta */
+            char name[24];
+            snprintf(name, sizeof(name), "%s", view.folder);
+            view.folder[0] = 0;
+            build_view(&view);
+            for (int i = 0; i < view.count; i++)
+              if (view.items[i]->is_folder && !strcmp(view.items[i]->name, name)) view.sel = i;
+            ui_anim_init(&anim, view.sel);
+            break;
+          }
+          view.status = "Para salir de Aurora, mantén L2 + R2";  /* ○ ya no sale: se pulsa sin querer */
+          status_until = SDL_GetTicks() + 2500;
+          break;
+        case SDL_CONTROLLER_BUTTON_A:
+          if (view.count) {
+            game_t *g = view.items[view.sel];
+            if (g->is_folder) {                 /* entrar en la carpeta */
+              snprintf(view.folder, sizeof(view.folder), "%s", g->name);
+              view.sel = 0;
+              build_view(&view);
+              ui_anim_init(&anim, 0);
+              break;
+            }
+            if (!strcmp(g->title_id, RESCAN_ID)) {
+              view.opts_cur = OPT_RESCAN; view.opts_open = 1;   /* reutiliza la opción */
+              fill_options(&view);
+              SDL_Event ev = { 0 };
+              ev.type = SDL_CONTROLLERBUTTONDOWN; ev.cbutton.button = SDL_CONTROLLER_BUTTON_A;
+              SDL_PushEvent(&ev);
+              break;
+            }
+            const char *id = strcmp(g->title_id, HOME_ID) ? g->title_id : "EXIT";
+            if (launch_request(id) == 0) running = 0;
+            else { view.status = "No se pudo escribir en /data/aurora"; status_until = SDL_GetTicks() + 3000; }
+          }
+          break;
+      }
+    }
+
+    Uint32 now = SDL_GetTicks();
+    float dt = (now - last) / 1000.0f;
+    if (dt > 0.1f) dt = 0.1f;
+    last = now;
+    if (view.status && now > status_until) view.status = NULL;
+    if (trig_l && trig_r) {                               /* salir: L2 + R2 durante 1 s */
+      view.exit_hold += dt;
+      if (view.exit_hold >= 1.0f) { launch_request("EXIT"); running = 0; }
+    } else {
+      view.exit_hold = 0;
+    }
+    if (now - info_at > 10000) { read_system_info(&view); info_at = now; }
+
+    ui_anim_update(&anim, view.sel, dt);
+    library_bg_update(ren, view.count ? view.items[anim.shown < view.count ? anim.shown : view.sel] : NULL, dt);
+    ui_draw(ren, &theme, &fonts, &view, &anim);
+
+    SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
+    SDL_RenderClear(screen);
+    SDL_RenderCopy(screen, frame, NULL, NULL);
+    SDL_RenderPresent(screen);
+  }
+
+  library_free(games, game_count);
+  ui_fonts_close(&fonts);
+  SDL_DestroyTexture(frame);
+  SDL_DestroyRenderer(ren);
+  SDL_FreeSurface(canvas);
+  SDL_DestroyRenderer(screen);
+  SDL_DestroyWindow(win);
+  TTF_Quit();
+  IMG_Quit();
+  SDL_Quit();
+  return 0;
+}

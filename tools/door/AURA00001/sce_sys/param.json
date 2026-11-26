@@ -1,0 +1,13 @@
+{
+    "applicationCategoryType": 0,
+    "localizedParameters": {
+        "defaultLanguage": "en-US",
+        "en-US": {
+            "titleName": "AuroraMount"
+        },
+        "es-ES": {
+            "titleName": "AuroraMount"
+        }
+    },
+    "titleId": "AURA00001"
+}
