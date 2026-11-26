@@ -1,4 +1,4 @@
-/* Aurora Door - eboot mínimo del icono "AuroraMount" del menú de la PS5.
+/* Aurora Door - eboot mínimo del icono "LauncherMount" del menú de la PS5.
  *
  * No hace nada por sí mismo: se pone un nombre de hilo reconocible y espera.
  * El agente de Aurora (aurora-agent.elf) lo ve, cierra esta app y abre Aurora

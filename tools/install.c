@@ -1,4 +1,4 @@
-/* Aurora Install - registra el icono "AuroraMount" (AURA00001) en el menú de
+/* Aurora Install - registra el icono "LauncherMount" (AURA00001) en el menú de
  * la PS5. Los ficheros los sube antes instalar-icono.bat por FTP.
  * Basado en samples/install_app/payload.c de ps5-payload-sdk (John Törnblom, GPL-3.0). */
 #include <stdio.h>
@@ -24,18 +24,18 @@ static void notify(const char *msg) {
 int main(void) {
   char msg[128];
   int err;
-  printf("AuroraMount: instalando %s\n", TITLE_ID);
-  notify("AuroraMount: instalando icono...");
+  printf("LauncherMount: instalando %s\n", TITLE_ID);
+  notify("LauncherMount: instalando icono...");
   if ((err = sceAppInstUtilInitialize())) {
-    snprintf(msg, sizeof(msg), "AuroraMount: sceAppInstUtilInitialize %x", err);
+    snprintf(msg, sizeof(msg), "LauncherMount: sceAppInstUtilInitialize %x", err);
     notify(msg);
     return 1;
   }
   if ((err = sceAppInstUtilAppInstallTitleDir(TITLE_ID, "/user/app/", 0))) {
-    snprintf(msg, sizeof(msg), "AuroraMount: no se pudo instalar el icono (%x)", err);
+    snprintf(msg, sizeof(msg), "LauncherMount: no se pudo instalar el icono (%x)", err);
     notify(msg);
     return 1;
   }
-  notify("AuroraMount: icono instalado en el menu");
+  notify("LauncherMount: icono instalado en el menu");
   return 0;
 }

@@ -1,9 +1,9 @@
-# AuroraMount
+# LauncherMount
 
 **Aurora** es un launcher propio para PS5 con jailbreak: una pantalla de inicio
 nueva, a pantalla completa, para abrir tus juegos, apps y homebrew. Está hecho en
 C con SDL2 sobre [`ps5-payload-sdk`](https://github.com/ps5-payload-dev/sdk).
-**AuroraMount** es el nombre del icono que lo abre desde el menú de la consola.
+**LauncherMount** es el nombre del icono que lo abre desde el menú de la consola.
 
 | Órbita | Editorial |
 |---|---|
@@ -30,7 +30,7 @@ C con SDL2 sobre [`ps5-payload-sdk`](https://github.com/ps5-payload-dev/sdk).
 - Ventanas de **cristal líquido**, mando animado con la leyenda de botones.
 - Favoritos (□), carpetas (OPTIONS → Mover a carpeta), ordenación y colores.
 - **Salir**: mantener **L2 + R2** un segundo (○ es «Atrás», para no salir sin querer).
-- **Icono AuroraMount** en el menú de la PS5 y apertura automática al arrancar.
+- **Icono LauncherMount** en el menú de la PS5 y apertura automática al arrancar.
 
 ## Instalación
 
@@ -46,13 +46,13 @@ pantalla a las apps SDL2.
    - `AURA00001/sce_sys/param.json` e `icon0.png` a `/user/app/AURA00001/sce_sys/`;
    - `aurora-agent.elf` donde lo cargue tu Payload Manager en cada jailbreak.
 3. Carga `aurora-agent.elf` (o reinicia el jailbreak). Al arrancar, el agente
-   registra el icono **AuroraMount** en el menú.
-4. Abre **AuroraMount**. También puedes abrir Aurora desde la lista de websrv.
+   registra el icono **LauncherMount** en el menú.
+4. Abre **LauncherMount**. También puedes abrir Aurora desde la lista de websrv.
 
 ## Cómo funciona
 
 ```
- Icono AuroraMount ──▶ eboot mínimo (espera)          aurora.elf (interfaz SDL2)
+ Icono LauncherMount ──▶ eboot mínimo (espera)          aurora.elf (interfaz SDL2)
                               │                               │
                               ▼                               │ /data/aurora/launch.req
                      aurora-agent.elf  ◀──────────────────────┘
@@ -63,7 +63,7 @@ pantalla a las apps SDL2.
 
 - `src/`: la interfaz (diseños, cristal, mando, carpetas, opciones).
 - `agent/`: el agente en segundo plano.
-- `tools/door/`: el eboot del icono AuroraMount y sus `param.json`.
+- `tools/door/`: el eboot del icono LauncherMount y sus `param.json`.
 - `homebrew/Aurora/`: lo que va en `/data/homebrew/Aurora` (entrada de websrv,
   icono y fuentes).
 

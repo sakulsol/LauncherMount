@@ -110,7 +110,7 @@ static long uptime_s(void) {
 #define HBLDR_AURORA "/hbldr?pipe=0&daemon=0&path=" AURORA_ELF \
                      "&cwd=/data/homebrew/Aurora&env=TMPDIR%3D/user/temp"
 
-/* Icono "AuroraMount" del menú: su eboot (tools/door) se queda esperando con el
+/* Icono "LauncherMount" del menú: su eboot (tools/door) se queda esperando con el
  * hilo "aurora-door". Al verlo, se cierra esa app y se abre Aurora. */
 static void check_door(void) {
   static time_t last = 0;
@@ -124,7 +124,7 @@ static void check_door(void) {
   if (http_local(HBLDR_AURORA) != 200) notify("Aurora: no se pudo abrir (¿websrv cargado?)");
 }
 
-/* Registra el icono "AuroraMount" (AURA00001) en el menú si sus ficheros ya
+/* Registra el icono "LauncherMount" (AURA00001) en el menú si sus ficheros ya
  * están en /user/app y aún no aparece en /user/appmeta. Igual que
  * samples/install_app de ps5-payload-sdk (John Törnblom, GPL-3.0). */
 static void install_icon(void) {
@@ -135,9 +135,9 @@ static void install_icon(void) {
   if (!stat("/user/appmeta/AURA00001", &st)) return;
   if ((err = sceAppInstUtilInitialize()) ||
       (err = sceAppInstUtilAppInstallTitleDir("AURA00001", "/user/app/", 0)))
-    snprintf(msg, sizeof(msg), "AuroraMount: no se pudo instalar el icono (%x)", err);
+    snprintf(msg, sizeof(msg), "LauncherMount: no se pudo instalar el icono (%x)", err);
   else
-    snprintf(msg, sizeof(msg), "AuroraMount: icono instalado en el menu");
+    snprintf(msg, sizeof(msg), "LauncherMount: icono instalado en el menu");
   notify(msg);
   FILE *f = fopen("/data/aurora/install.log", "a");
   if (f) { fprintf(f, "%s\n", msg); fclose(f); }

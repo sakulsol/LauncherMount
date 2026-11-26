@@ -3,10 +3,10 @@
     "localizedParameters": {
         "defaultLanguage": "en-US",
         "en-US": {
-            "titleName": "AuroraMount"
+            "titleName": "LauncherMount"
         },
         "es-ES": {
-            "titleName": "AuroraMount"
+            "titleName": "LauncherMount"
         }
     },
     "titleId": "AURA00001"
