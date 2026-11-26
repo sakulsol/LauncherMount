@@ -45,8 +45,6 @@ int  sceSystemServiceGetAppIdOfRunningBigApp(void);
 int  sceSystemServiceKillApp(int app_id, int how, int reason, int core_dump);
 int  sceSystemServiceLaunchApp(const char *title_id, char **argv, app_launch_ctx_t *ctx);
 int  sceKernelSendNotificationRequest(int, void *, size_t, int);
-int  sceAppInstUtilInitialize(void);
-int  sceAppInstUtilAppInstallTitleDir(const char *, const char *, void *);
 
 typedef struct {
   char pad[0x2d];
@@ -124,25 +122,6 @@ static void check_door(void) {
   if (http_local(HBLDR_AURORA) != 200) notify("Aurora: no se pudo abrir (¿websrv cargado?)");
 }
 
-/* Registra el icono "LauncherMount" (AURA00001) en el menú si sus ficheros ya
- * están en /user/app y aún no aparece en /user/appmeta. Igual que
- * samples/install_app de ps5-payload-sdk (John Törnblom, GPL-3.0). */
-static void install_icon(void) {
-  struct stat st;
-  char msg[96];
-  int err;
-  if (stat("/user/app/AURA00001/sce_sys/param.json", &st)) return;
-  if (!stat("/user/appmeta/AURA00001", &st)) return;
-  if ((err = sceAppInstUtilInitialize()) ||
-      (err = sceAppInstUtilAppInstallTitleDir("AURA00001", "/user/app/", 0)))
-    snprintf(msg, sizeof(msg), "LauncherMount: no se pudo instalar el icono (%x)", err);
-  else
-    snprintf(msg, sizeof(msg), "LauncherMount: icono instalado en el menu");
-  notify(msg);
-  FILE *f = fopen("/data/aurora/install.log", "a");
-  if (f) { fprintf(f, "%s\n", msg); fclose(f); }
-}
-
 /* Abre Aurora a través de websrv (que es quien le da pantalla). */
 static void autostart(void) {
   struct stat st;
@@ -181,7 +160,6 @@ int main(void) {
   mkdir("/data/aurora", 0755);
 
   notify("Aurora Agent activo");
-  install_icon();
   autostart();
 
   for (;;) {

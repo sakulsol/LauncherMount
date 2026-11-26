@@ -19,7 +19,10 @@ typedef struct {
   char font[256];        /* ruta a un .ttf */
   char font_bold[256];
   char font_serif[256];  /* títulos del diseño Editorial */
-  int layout;            /* 0 Órbita, 1 Editorial, 2 Constelación (desde Opciones) */
+  int layout;
+  int bg_mode;
+  float font_scale;      /* tamaño del texto: 0.88 / 1 / 1.15 */
+  int font_synth_bold;   /* la fuente no tiene negrita propia: se simula */           /* 0 arte del juego, 1 animado, 2 imagen, 3 vídeo/GIF (bg.h) */            /* 0 Órbita, 1 Editorial, 2 Constelación (desde Opciones) */
 } theme_t;
 
 void theme_defaults(theme_t *t);

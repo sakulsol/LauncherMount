@@ -20,15 +20,10 @@ async function main() {
         return true;
     }
 
+    // main() corre en un iframe aislado: ahí sessionStorage no está disponible.
     try {
-        const last = Number(sessionStorage.getItem('aurora-direct') || 0);
-        if (Date.now() - last > 20000) {               // evita bucles si algo falla
-            const r = await fetch(baseURL + '/fs/data/aurora/direct', { method: 'HEAD' });
-            if (r.ok) {
-                sessionStorage.setItem('aurora-direct', String(Date.now()));
-                launch();
-            }
-        }
+        const r = await fetch(baseURL + '/fs/data/aurora/direct', { cache: 'no-store' });
+        if (r.ok) launch();
     } catch (e) { /* sin apertura directa */ }
 
     return {

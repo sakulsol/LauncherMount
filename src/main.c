@@ -20,7 +20,9 @@
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
+#include <dirent.h>
 #include <stdio.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
@@ -28,6 +30,8 @@
 
 #include "gfx.h"
 #include "launch.h"
+#include "bg.h"
+#include "sound.h"
 #include "library.h"
 #include "theme.h"
 #include "ui.h"
@@ -46,7 +50,47 @@ static const SDL_Color ACCENTS[] = { {0xFF,0xB4,0x5C,0xFF}, {0x8F,0xD3,0xFF,0xFF
                                      {0xC6,0xA8,0xFF,0xFF}, {0xF2,0xF2,0xF2,0xFF} };
 static const char *ACCENT_NAMES[] = { "Ámbar", "Cian", "Lila", "Blanco" };
 static const int   ART_LEVELS[]   = { 40, 90, 0 };
-static const char *ART_NAMES[]    = { "Arte tenue", "Arte visible", "Sin arte" };
+static const char *ART_NAMES[]    = { "Tenue", "Visible", "No" };
+static const char *BG_MODE_NAMES[] = { "Arte del juego", "Animado", "Imagen propia", "Vídeo/GIF propio" };
+static const char *SFX_NAMES[]    = { "Cristal", "Minimal", "Retro", "Sin sonido" };
+
+/* Tipos de letra de serie (todas SIL OFL, en assets/fonts) y propios de /data/aurora/fonts */
+typedef struct { const char *name, *body, *bold; int synth; } font_preset_t;
+static const font_preset_t FONT_PRESETS[] = {
+  { "Inter + Space Grotesk", "assets/Inter-Regular.ttf", "assets/SpaceGrotesk-Bold.ttf", 0 },
+  { "Sora",     "assets/fonts/Sora.ttf",     "assets/fonts/Sora.ttf",     1 },
+  { "Outfit",   "assets/fonts/Outfit.ttf",   "assets/fonts/Outfit.ttf",   1 },
+  { "Orbitron", "assets/fonts/Exo2.ttf",     "assets/fonts/Orbitron.ttf", 1 },
+  { "Rajdhani", "assets/fonts/Rajdhani-Regular.ttf", "assets/fonts/Rajdhani-Bold.ttf", 0 },
+  { "Nunito",   "assets/fonts/Nunito.ttf",   "assets/fonts/Nunito.ttf",   1 },
+  { "Fraunces", "assets/fonts/Fraunces.ttf", "assets/fonts/Fraunces.ttf", 1 },
+};
+#define FONT_PRESETS_N (int)(sizeof(FONT_PRESETS) / sizeof(FONT_PRESETS[0]))
+#define USER_FONTS AURORA_DIR "/fonts"
+static char user_fonts[32][96];
+static int  n_user_fonts;
+static const float FONT_SCALES[] = { 0.88f, 1.0f, 1.15f };
+static const char *FONT_SIZE_NAMES[] = { "Pequeño", "Normal", "Grande" };
+static const SDL_Color TEXT_COLORS[] = { {0xF4,0xEF,0xE6,0xFF}, {0xFF,0xFF,0xFF,0xFF}, {0xFF,0xC9,0x7A,0xFF},
+                                         {0x9F,0xDD,0xFF,0xFF}, {0xD5,0xC2,0xFF,0xFF}, {0xA8,0xF0,0xD2,0xFF} };
+static const char *TEXT_COLOR_NAMES[] = { "Blanco cálido", "Blanco puro", "Ámbar", "Cian", "Lila", "Verde menta",
+                                          "Igual que el acento" };
+#define TEXT_COLORS_N 7
+
+static void scan_user_fonts(void) {
+  DIR *d = opendir(USER_FONTS);
+  struct dirent *e;
+  n_user_fonts = 0;
+  if (!d) return;
+  while ((e = readdir(d)) && n_user_fonts < 32) {
+    const char *dot = strrchr(e->d_name, '.');
+    if (dot && (!strcasecmp(dot, ".ttf") || !strcasecmp(dot, ".otf")))
+      snprintf(user_fonts[n_user_fonts++], 96, "%s", e->d_name);
+  }
+  closedir(d);
+}
+
+static int font_count(void) { return FONT_PRESETS_N + n_user_fonts; }
 static const char *SORT_NAMES[]   = { "Nombre (A-Z)", "Favoritos primero" };
 static const int   GLASS_TINTS[]  = { 0, 40, 90 };
 static const int   GLASS_BLUR[]   = { 0, 1, 1 };
@@ -62,9 +106,11 @@ static const char *FOLDER_PRESETS[] = { "Acción", "Aventura", "Carreras", "Depo
 #define FOLDERS_PATH AURORA_DIR "/folders.txt"
 static game_t folder_items[32];
 
-static struct { int accent, art, sort, glass, cases, layout; } settings;
+static struct { int accent, art, sort, glass, cases, layout, bgmode, bgwhich, sfx, sfxvol, music, musicvol,
+                font, fontsize, textcolor; } settings = { .sfxvol = 6, .musicvol = 4, .fontsize = 1 };
 
-enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_ART, OPT_GLASS, OPT_CASE, OPT_SORT, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
+enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_FONT, OPT_FONTSIZE, OPT_TEXTCOLOR, OPT_BGMODE, OPT_BGWHICH, OPT_ART, OPT_GLASS, OPT_CASE, OPT_SORT,
+       OPT_SFX, OPT_SFXVOL, OPT_MUSIC, OPT_MUSICVOL, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
 
 #define AUTOSTART_PATH AURORA_DIR "/autostart"
 #define DIRECT_PATH    AURORA_DIR "/direct"    /* homebrew.js abre Aurora al cargar la lista */
@@ -104,6 +150,15 @@ static void load_settings(void) {
     sscanf(line, "glass=%d", &settings.glass);
     sscanf(line, "case=%d", &settings.cases);
     sscanf(line, "layout=%d", &settings.layout);
+    sscanf(line, "bgmode=%d", &settings.bgmode);
+    sscanf(line, "bgwhich=%d", &settings.bgwhich);
+    sscanf(line, "sfx=%d", &settings.sfx);
+    sscanf(line, "sfxvol=%d", &settings.sfxvol);
+    sscanf(line, "music=%d", &settings.music);
+    sscanf(line, "musicvol=%d", &settings.musicvol);
+    sscanf(line, "font=%d", &settings.font);
+    sscanf(line, "fontsize=%d", &settings.fontsize);
+    sscanf(line, "textcolor=%d", &settings.textcolor);
   }
   fclose(f);
   if (settings.accent < 0 || settings.accent > 3) settings.accent = 0;
@@ -112,6 +167,15 @@ static void load_settings(void) {
   if (settings.glass < 0 || settings.glass > 2) settings.glass = 0;
   if (settings.cases < 0 || settings.cases > 2) settings.cases = 0;
   if (settings.layout < 0 || settings.layout >= LAYOUT_N) settings.layout = 0;
+  if (settings.bgmode < 0 || settings.bgmode >= BG_MODES) settings.bgmode = 0;
+  if (settings.bgwhich < 0) settings.bgwhich = 0;
+  if (settings.sfx < 0 || settings.sfx > 3) settings.sfx = 0;
+  if (settings.sfxvol < 0 || settings.sfxvol > 10) settings.sfxvol = 6;
+  if (settings.music < 0 || settings.music > 1) settings.music = 0;
+  if (settings.musicvol < 0 || settings.musicvol > 10) settings.musicvol = 4;
+  if (settings.font < 0) settings.font = 0;
+  if (settings.fontsize < 0 || settings.fontsize > 2) settings.fontsize = 1;
+  if (settings.textcolor < 0 || settings.textcolor >= TEXT_COLORS_N) settings.textcolor = 0;
 }
 
 static void save_settings(void) {
@@ -119,6 +183,9 @@ static void save_settings(void) {
   if (!f) return;
   fprintf(f, "accent=%d\nart=%d\nsort=%d\nglass=%d\ncase=%d\nlayout=%d\n", settings.accent,
           settings.art, settings.sort, settings.glass, settings.cases, settings.layout);
+  fprintf(f, "bgmode=%d\nbgwhich=%d\nsfx=%d\nsfxvol=%d\nmusic=%d\nmusicvol=%d\n", settings.bgmode,
+          settings.bgwhich, settings.sfx, settings.sfxvol, settings.music, settings.musicvol);
+  fprintf(f, "font=%d\nfontsize=%d\ntextcolor=%d\n", settings.font, settings.fontsize, settings.textcolor);
   fclose(f);
 }
 
@@ -129,6 +196,41 @@ static void apply_settings(theme_t *t) {
   t->glass_blur = GLASS_BLUR[settings.glass];
   t->case_mode = settings.cases;
   t->layout = settings.layout;
+  t->bg_mode = settings.bgmode;
+  /* tipo de letra */
+  if (settings.font >= font_count()) settings.font = 0;
+  if (settings.font < FONT_PRESETS_N) {
+    if (settings.font > 0) {              /* el 0 respeta lo que diga theme.ini */
+      snprintf(t->font, sizeof(t->font), "%s", FONT_PRESETS[settings.font].body);
+      snprintf(t->font_bold, sizeof(t->font_bold), "%s", FONT_PRESETS[settings.font].bold);
+    }
+    t->font_synth_bold = FONT_PRESETS[settings.font].synth;
+  } else {
+    const char *u = user_fonts[settings.font - FONT_PRESETS_N];
+    snprintf(t->font, sizeof(t->font), USER_FONTS "/%s", u);
+    snprintf(t->font_bold, sizeof(t->font_bold), USER_FONTS "/%s", u);
+    t->font_synth_bold = 1;
+  }
+  t->font_scale = FONT_SCALES[settings.fontsize];
+  /* color del texto; el secundario es el mismo, más apagado */
+  SDL_Color c = settings.textcolor == TEXT_COLORS_N - 1 ? t->accent : TEXT_COLORS[settings.textcolor];
+  if (settings.textcolor) {
+    t->text = c;
+    t->text_dim = (SDL_Color){ (Uint8)(c.r * 0.62f), (Uint8)(c.g * 0.62f), (Uint8)(c.b * 0.62f), 255 };
+  }
+}
+
+/* Fondo y sonido según los ajustes (necesitan el renderizador). */
+static void apply_media(SDL_Renderer *r) {
+  int n = bg_count(settings.bgmode);
+  if (settings.bgmode != BG_ART && n && settings.bgwhich >= n) settings.bgwhich = 0;
+  bg_select(r, settings.bgmode, settings.bgwhich);
+  sound_config(settings.sfx, settings.sfxvol, settings.music, settings.musicvol);
+}
+
+static void vol_bar(char *out, int v) {
+  int k = 0;
+  for (int i = 0; i < 10; i++) k += snprintf(out + k, 48 - k, "%s", i < v ? "▮" : "▯");
 }
 
 static void load_theme(theme_t *t, fonts_t *f) {
@@ -303,7 +405,11 @@ static void fill_move(view_t *v) {
 }
 
 static void fill_options(view_t *v) {
-  static const char *labels[OPT_N] = { "Diseño", "Mover a carpeta", "Color de acento", "Fondo", "Cristal", "Estuche", "Ordenar por", "Abrir al arrancar", "Apertura directa",
+  static const char *labels[OPT_N] = { "Diseño", "Mover a carpeta", "Color de acento",
+                                       "Tipo de letra", "Tamaño del texto", "Color del texto", "Fondo", "Cuál",
+                                       "Arte del juego", "Cristal", "Estuche", "Ordenar por",
+                                       "Sonidos", "Volumen efectos", "Música", "Volumen música",
+                                       "Abrir al arrancar", "Apertura directa",
                                        "Volver a escanear", "Recargar tema", "Inicio de PS5" };
   v->opts_n = OPT_N;
   v->opts_title = NULL;
@@ -316,6 +422,19 @@ static void fill_options(view_t *v) {
   }
   snprintf(v->opts[OPT_ACCENT].value, 48, "‹ %s ›", ACCENT_NAMES[settings.accent]);
   snprintf(v->opts[OPT_ART].value, 48, "‹ %s ›", ART_NAMES[settings.art]);
+  snprintf(v->opts[OPT_BGMODE].value, 48, "‹ %s ›", BG_MODE_NAMES[settings.bgmode]);
+  snprintf(v->opts[OPT_FONT].value, 48, "‹ %.26s ›", settings.font < FONT_PRESETS_N ? FONT_PRESETS[settings.font].name
+                                                 : user_fonts[settings.font - FONT_PRESETS_N]);
+  snprintf(v->opts[OPT_FONTSIZE].value, 48, "‹ %s ›", FONT_SIZE_NAMES[settings.fontsize]);
+  snprintf(v->opts[OPT_TEXTCOLOR].value, 48, "‹ %s ›", TEXT_COLOR_NAMES[settings.textcolor]);
+  if (settings.bgmode == BG_ART) snprintf(v->opts[OPT_BGWHICH].value, 48, "—");
+  else if (!bg_count(settings.bgmode)) snprintf(v->opts[OPT_BGWHICH].value, 48, "Carpeta vacía");
+  else snprintf(v->opts[OPT_BGWHICH].value, 48, "‹ %.30s ›", bg_name(settings.bgmode, settings.bgwhich));
+  snprintf(v->opts[OPT_SFX].value, 48, "‹ %s ›", SFX_NAMES[settings.sfx]);
+  vol_bar(v->opts[OPT_SFXVOL].value, settings.sfxvol);
+  if (!sound_song_count()) snprintf(v->opts[OPT_MUSIC].value, 48, "Sin canciones");
+  else snprintf(v->opts[OPT_MUSIC].value, 48, "‹ %s ›", settings.music ? "Sí" : "No");
+  vol_bar(v->opts[OPT_MUSICVOL].value, settings.musicvol);
   snprintf(v->opts[OPT_SORT].value, 48, "‹ %s ›", SORT_NAMES[settings.sort]);
   snprintf(v->opts[OPT_GLASS].value, 48, "‹ %s ›", GLASS_NAMES[settings.glass]);
   snprintf(v->opts[OPT_CASE].value, 48, "‹ %s ›", CASE_NAMES[settings.cases]);
@@ -360,7 +479,7 @@ int main(int argc, char **argv) {
   int running = 1;
   Uint32 last, status_until = 0, info_at = 0;
 
-  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS)) {
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS | SDL_INIT_AUDIO)) {
     fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
   }
@@ -389,7 +508,11 @@ int main(int argc, char **argv) {
     if (SDL_IsGameController(i)) SDL_GameControllerOpen(i);
 
   load_settings();
+  scan_user_fonts();
   load_theme(&theme, &fonts);
+  bg_scan();
+  if (sound_init()) fprintf(stderr, "aurora: sin audio: %s\n", SDL_GetError());
+  apply_media(ren);
 
   ui_draw_loading(ren, &theme, &fonts, "Cargando biblioteca...");
   SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
@@ -456,6 +579,18 @@ int main(int argc, char **argv) {
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  ui_anim_press(&anim, BTN_L1); break;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: ui_anim_press(&anim, BTN_R1); break;
         default:                                  ui_anim_press(&anim, -1); break;
+      }
+
+      switch (btn) {                                       /* sonido de cada pulsación */
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+        case SDL_CONTROLLER_BUTTON_DPAD_UP:   case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+          sound_play(SFX_MOVE); break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+          sound_play(SFX_TAB); break;
+        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_START:
+          sound_play(SFX_OPEN); break;
+        case SDL_CONTROLLER_BUTTON_B:
+          sound_play(SFX_BACK); break;
       }
 
       if (view.opts_open && view.opts_title) {           /* ---- submenú Mover a carpeta ---- */
@@ -531,6 +666,35 @@ int main(int argc, char **argv) {
               break;
             case OPT_ACCENT: settings.accent = (settings.accent + change + 4) % 4; break;
             case OPT_ART:    settings.art = (settings.art + change + 3) % 3; break;
+            case OPT_BGMODE:
+              settings.bgmode = (settings.bgmode + change + BG_MODES) % BG_MODES;
+              settings.bgwhich = 0;
+              bg_scan();
+              break;
+            case OPT_BGWHICH: {
+              int n = bg_count(settings.bgmode);
+              if (n) settings.bgwhich = (settings.bgwhich + change + n) % n;
+              break;
+            }
+            case OPT_SFX:    settings.sfx = (settings.sfx + change + 4) % 4; break;
+            case OPT_FONT:
+              scan_user_fonts();
+              settings.font = (settings.font + change + font_count()) % font_count();
+              load_theme(&theme, &fonts);
+              break;
+            case OPT_FONTSIZE:
+              settings.fontsize = (settings.fontsize + change + 3) % 3;
+              load_theme(&theme, &fonts);
+              break;
+            case OPT_TEXTCOLOR:
+              settings.textcolor = (settings.textcolor + change + TEXT_COLORS_N) % TEXT_COLORS_N;
+              load_theme(&theme, &fonts);
+              break;
+            case OPT_SFXVOL: settings.sfxvol += change; if (settings.sfxvol < 0) settings.sfxvol = 0;
+                             if (settings.sfxvol > 10) settings.sfxvol = 10; break;
+            case OPT_MUSIC:  settings.music = !settings.music; break;
+            case OPT_MUSICVOL: settings.musicvol += change; if (settings.musicvol < 0) settings.musicvol = 0;
+                               if (settings.musicvol > 10) settings.musicvol = 10; break;
             case OPT_GLASS:  settings.glass = (settings.glass + change + 3) % 3; break;
             case OPT_CASE:   settings.cases = (settings.cases + change + 3) % 3; break;
             case OPT_SORT:   settings.sort = !settings.sort; build_view(&view); break;
@@ -566,6 +730,7 @@ int main(int argc, char **argv) {
               break;
           }
           apply_settings(&theme);
+          apply_media(ren);
           save_settings();
         }
         fill_options(&view);
@@ -660,6 +825,7 @@ int main(int argc, char **argv) {
 
     ui_anim_update(&anim, view.sel, dt);
     library_bg_update(ren, view.count ? view.items[anim.shown < view.count ? anim.shown : view.sel] : NULL, dt);
+    sound_update();
     ui_draw(ren, &theme, &fonts, &view, &anim);
 
     SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
@@ -668,6 +834,8 @@ int main(int argc, char **argv) {
     SDL_RenderPresent(screen);
   }
 
+  bg_shutdown();
+  sound_shutdown();
   library_free(games, game_count);
   ui_fonts_close(&fonts);
   SDL_DestroyTexture(frame);

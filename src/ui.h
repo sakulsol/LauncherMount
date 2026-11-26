@@ -35,7 +35,7 @@ typedef struct {
   float demo;              /* reloj del ciclo automático de botones */
 } anim_t;
 
-#define OPT_MAX 16
+#define OPT_MAX 24
 typedef struct { const char *label; char value[48]; } opt_row_t;
 
 /* Lo que se ve en pantalla */

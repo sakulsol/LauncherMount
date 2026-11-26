@@ -197,7 +197,7 @@ int library_scan(SDL_Renderer *r, game_t *out, int max) {
   if ((d = opendir(appdir))) {
     while ((e = readdir(d)) && n < max) {
       if (!is_title_id(e->d_name) || already(out, n, e->d_name) ||
-          !strcmp(e->d_name, "AURA00001")) continue;   /* el propio icono de AuroraMount */
+          !strcmp(e->d_name, "AURA00001")) continue;   /* el propio icono de LauncherMount */
       snprintf(meta, sizeof(meta), "%s/%s/sce_sys", appdir, e->d_name);
       n += add_title(r, &out[n], meta, e->d_name, 1);
     }

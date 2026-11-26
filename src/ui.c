@@ -10,6 +10,7 @@
  *   mando animado · menú de Opciones (si está abierto)
  */
 #include "ui.h"
+#include "bg.h"
 #include <SDL2/SDL_image.h>
 #include <math.h>
 #include <stdio.h>
@@ -327,16 +328,24 @@ static void draw_glyph(SDL_Renderer *r, int btn, float cx, float cy, float s, SD
 /* ---------- fuentes ---------- */
 
 int ui_fonts_open(fonts_t *f, const theme_t *t) {
+  float k = t->font_scale > 0.5f ? t->font_scale : 1.0f;
+#define SZ(n) ((int)((n) * k + 0.5f))
   memset(f, 0, sizeof(*f));
-  f->tiny  = TTF_OpenFont(t->font, 12);
-  f->small = TTF_OpenFont(t->font, 14);
-  f->body  = TTF_OpenFont(t->font, 16);
-  f->clock = TTF_OpenFont(t->font_bold, 28);
-  f->title = TTF_OpenFont(t->font_bold, 34);
-  if (!f->clock) f->clock = TTF_OpenFont(t->font, 28);
-  if (!f->title) f->title = TTF_OpenFont(t->font, 34);
-  f->hero      = TTF_OpenFont(t->font_bold, 52);
-  if (!f->hero) f->hero = TTF_OpenFont(t->font, 52);
+  f->tiny  = TTF_OpenFont(t->font, SZ(12));
+  f->small = TTF_OpenFont(t->font, SZ(14));
+  f->body  = TTF_OpenFont(t->font, SZ(16));
+  f->clock = TTF_OpenFont(t->font_bold, SZ(28));
+  f->title = TTF_OpenFont(t->font_bold, SZ(34));
+  if (!f->clock) f->clock = TTF_OpenFont(t->font, SZ(28));
+  if (!f->title) f->title = TTF_OpenFont(t->font, SZ(34));
+  f->hero      = TTF_OpenFont(t->font_bold, SZ(52));
+  if (!f->hero) f->hero = TTF_OpenFont(t->font, SZ(52));
+  if (t->font_synth_bold) {
+    if (f->clock) TTF_SetFontStyle(f->clock, TTF_STYLE_BOLD);
+    if (f->title) TTF_SetFontStyle(f->title, TTF_STYLE_BOLD);
+    if (f->hero)  TTF_SetFontStyle(f->hero, TTF_STYLE_BOLD);
+  }
+#undef SZ
   f->serif_big = TTF_OpenFont(t->font_serif, 170);
   f->serif     = TTF_OpenFont(t->font_serif, 58);
   f->serif_mid = TTF_OpenFont(t->font_serif, 32);
@@ -742,10 +751,16 @@ static void draw_options(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
   draw_text(r, f->title, v->opts_title ? v->opts_title : "Opciones", x + 32, 34, t->text, 0, 0);
   draw_text(r, f->tiny, v->opts_title ? "O volver" : "O para cerrar", x + w - 32, 50, t->text_dim, 2, 0);
 
-  int y = 104, step = v->opts_n ? (UI_H - 90 - y) / v->opts_n : 58;
+  int y = 104, vis = v->opts_n < 11 ? v->opts_n : 11;   /* como mucho 11 filas: se desplaza */
+  int step = vis ? (UI_H - 90 - y) / vis : 58;
   if (step > 58) step = 58;
   int rh = step - 8, ty = (rh - 18) / 2;
-  for (int i = 0; i < v->opts_n; i++) {
+  int first = v->opts_cur - vis / 2;
+  if (first > v->opts_n - vis) first = v->opts_n - vis;
+  if (first < 0) first = 0;
+  if (first > 0) draw_text(r, f->tiny, "▲", x + w / 2, 86, t->text_dim, 1, 0);
+  if (first + vis < v->opts_n) draw_text(r, f->tiny, "▼", x + w / 2, y + vis * step - 4, t->text_dim, 1, 0);
+  for (int i = first; i < first + vis; i++) {
     int cur = i == v->opts_cur;
     if (!g_glass_blur) {                         /* cada fila es una lámina de cristal */
       liquid(r, x + 28, y, w - 56, rh, 14, cur ? 0.9f : 0.55f);
@@ -769,7 +784,7 @@ static void draw_options(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
   }
 
   char foot[80];
-  snprintf(foot, sizeof(foot), "Aurora 0.19  ·  %s", v->free_space[0] ? v->free_space : "");
+  snprintf(foot, sizeof(foot), "Aurora 0.21  ·  %s", v->free_space[0] ? v->free_space : "");
   set_color(r, t->line);
   SDL_RenderDrawLine(r, x + 32, UI_H - 66, x + w - 32, UI_H - 66);
   draw_text(r, f->tiny, foot, x + 32, UI_H - 52, t->text_dim, 0, 0);
@@ -1307,8 +1322,17 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
   g_glass_tint = t->glass_tint;
   g_glass_blur = t->glass_blur;
 
+  int wall = t->bg_mode != BG_ART && bg_draw(r, 0);   /* fondo propio o animado */
   SDL_Texture *bg = library_bg_art(), *prev = library_bg_prev();
-  if ((bg || prev) && t->art_alpha > 0) {           /* fondo con fundido entre juegos */
+  if (wall) {                                          /* arte del juego encima, suave */
+    SDL_Rect full = { 0, 0, UI_W, UI_H };
+    if (bg && t->art_alpha > 0) {
+      SDL_SetTextureAlphaMod(bg, (Uint8)(t->art_alpha * library_bg_fade()));
+      draw_cover(r, bg, full);
+      SDL_SetTextureAlphaMod(bg, 255);
+    }
+    fill_rrect(r, 0, 0, UI_W, UI_H, 0, with_alpha(t->bg, 70));
+  } else if ((bg || prev) && t->art_alpha > 0) {      /* fondo con fundido entre juegos */
     SDL_Rect full = { 0, 0, UI_W, UI_H };
     float fade = library_bg_fade();
     if (prev) {
