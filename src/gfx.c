@@ -1,4 +1,4 @@
-/* Aurora Launcher - imágenes generadas al cargar */
+/* LauncherMount - imágenes generadas al cargar */
 #include "gfx.h"
 #include <math.h>
 #include <stdlib.h>

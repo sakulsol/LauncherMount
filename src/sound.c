@@ -1,9 +1,9 @@
-/* Aurora Launcher - sonidos de interfaz y música de fondo (SDL2_mixer)
+/* LauncherMount - sonidos de interfaz y música de fondo (SDL2_mixer)
  *
  * Los efectos son originales: se sintetizan al arrancar según el estilo
- * (Cristal, Minimal, Retro). Si existe /data/aurora/sounds/<nombre>.wav
+ * (Cristal, Minimal, Retro). Si existe /data/launchermount/sounds/<nombre>.wav
  * (move, tab, open, back) se usa ese en su lugar.
- * La música son los .mp3/.ogg/.wav de /data/aurora/music, en bucle por la lista.
+ * La música son los .mp3/.ogg/.wav de /data/launchermount/music, en bucle por la lista.
  */
 #include "sound.h"
 
@@ -18,8 +18,8 @@
 #include <SDL2/SDL_mixer.h>
 
 #define RATE      48000
-#define SOUND_DIR "/data/aurora/sounds"
-#define MUSIC_DIR "/data/aurora/music"
+#define SOUND_DIR "/data/launchermount/sounds"
+#define MUSIC_DIR "/data/launchermount/music"
 #define MAX_SONGS 64
 
 static const char *SFX_FILES[SFX_N] = { "move", "tab", "open", "back" };

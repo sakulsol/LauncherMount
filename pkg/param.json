@@ -1,0 +1,50 @@
+{
+  "ageLevel": {
+    "default": 0
+  },
+  "amm": {
+    "multimapVaRangeInGib": 512,
+    "pagetableMemorySizeInMib": 256,
+    "vaRangeInGib": 512
+  },
+  "applicationCategoryType": 0,
+  "applicationDrmType": "free",
+  "attribute": 1644167168,
+  "attribute2": 0,
+  "attribute3": 1048576,
+  "conceptId": "80001",
+  "contentBadgeType": 1,
+  "contentId": "UP9000-LMNT00002_00-LAUNCHERMOUNT000",
+  "contentVersion": "00.023.000",
+  "downloadDataSize": 256,
+  "gameIntent": {
+    "permittedIntents": [
+      {
+        "intentType": "launchActivity"
+      }
+    ]
+  },
+  "kernel": {
+    "cpuPageTableSize": 268435456,
+    "gpuPageTableSize": 268435456
+  },
+  "localizedParameters": {
+    "defaultLanguage": "es-ES",
+    "es-ES": {
+      "titleName": "LauncherMount"
+    },
+    "en-US": {
+      "titleName": "LauncherMount"
+    }
+  },
+  "masterVersion": "01.00",
+  "pubtools": {
+    "creationDate": "2026-11-27 00:00:00",
+    "loudnessSnd0": "-28.00",
+    "toolVersion": "2.00"
+  },
+  "requiredSystemSoftwareVersion": "0x0000000000000000",
+  "sdkVersion": "0x0000000000000000",
+  "titleId": "LMNT00002",
+  "versionFileUri": ""
+}

@@ -1,4 +1,4 @@
-/* Aurora Launcher - imágenes generadas al cargar (iconos redondos, discos) */
+/* LauncherMount - imágenes generadas al cargar (iconos redondos, discos) */
 #pragma once
 #include <SDL2/SDL.h>
 

@@ -1,4 +1,4 @@
-/* Aurora Launcher - biblioteca de juegos instalados */
+/* LauncherMount - biblioteca de juegos instalados */
 #pragma once
 #include <SDL2/SDL.h>
 
@@ -17,11 +17,12 @@ typedef struct {
   int  art_lum;          /* luminosidad media del arte (0-255), -1 si no se conoce */
   char art_path[256];    /* ruta de pic0/pic1, vacía si no hay */
   SDL_Texture *tile;     /* icono grande con esquinas redondeadas (apps y homebrew) */
-  SDL_Texture *cover;    /* /data/aurora/covers/<ID>.png|jpg, puede ser NULL */
-  SDL_Texture *logo;     /* /data/aurora/logos/<ID>.png (logo oficial), puede ser NULL */
+  SDL_Texture *cover;    /* /data/launchermount/covers/<ID>.png|jpg, puede ser NULL */
+  SDL_Texture *logo;     /* /data/launchermount/logos/<ID>.png (logo oficial), puede ser NULL */
   int  category;         /* CAT_GAME, CAT_APP, CAT_HOMEBREW o CAT_SYSTEM */
   int  fav;              /* marcado como favorito */
   char version[16];      /* contentVersion de param.json */
+  char uri[256];         /* deeplinkUri de param.json: la app es una web y se abre en el navegador */
   char folder[24];       /* carpeta del diseño Clásico ("" = ninguna) */
   int  is_folder;        /* entrada que representa una carpeta */
   int  members;          /* juegos dentro (solo carpetas) */
@@ -41,6 +42,6 @@ SDL_Texture *library_bg_blur(void);     /* fondo actual desenfocado */
 float        library_bg_fade(void);     /* 0..1 progreso del fundido */
 SDL_Texture *library_art_of(const game_t *g);
 
-/* Favoritos en /data/aurora/favorites.txt (un TITLE ID por línea). */
+/* Favoritos en /data/launchermount/favorites.txt (un TITLE ID por línea). */
 void library_load_favorites(game_t *games, int count);
 void library_save_favorites(const game_t *games, int count);

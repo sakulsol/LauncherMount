@@ -1,89 +1,98 @@
 # LauncherMount
 
-**Aurora** es un launcher propio para PS5 con jailbreak: una pantalla de inicio
-nueva, a pantalla completa, para abrir tus juegos, apps y homebrew. Está hecho en
-C con SDL2 sobre [`ps5-payload-sdk`](https://github.com/ps5-payload-dev/sdk).
-**LauncherMount** es el nombre del proyecto; se abre desde el icono Homebrew Launcher de websrv.
+Launcher alternativo para PS5 con jailbreak: muestra tus juegos, apps y homebrew en cinco diseños (**Órbita**, **Editorial**, **Constelación**, **Sistema solar** y **Clásico**) y los abre sin pasar por el menú de la consola. Al cerrar un juego, vuelves a LauncherMount.
 
-| Órbita | Editorial |
-|---|---|
-| ![Órbita](docs/orbita.png) | ![Editorial](docs/editorial.png) |
-| **Constelación** | **Sistema solar** |
-| ![Constelación](docs/constelacion.png) | ![Sistema solar](docs/sistema-solar.png) |
-| **Clásico con carpetas** | |
-| ![Clásico](docs/clasico.png) | |
+Desde la **0.63** LauncherMount es una **app nativa** (LMNT00002) dentro de su propio `.ffpkg`: no necesita websrv ni el navegador, y no crea el "Homebrew Launcher" en el inicio.
 
-*(Capturas con datos de prueba.)*
+Probado en una PS5 con firmware **12.60**.
 
-## Qué tiene
+![El icono de LauncherMount en el inicio de la PS5](docs/inicio.jpg)
 
-- **Cinco diseños**, a elegir en OPTIONS → Diseño:
-  - **Órbita**: los juegos giran en un anillo y en el centro está la carátula en
-    su estuche, con el disco asomando y girando.
-  - **Editorial**: como la portada de una revista, con número grande, titular en
-    serif e índice.
-  - **Constelación**: la biblioteca como un mapa de estrellas que recorre la cámara.
-  - **Sistema solar**: el elegido es el sol; el resto, planetas en sus órbitas.
-  - **Clásico**: fila de iconos al estilo de un menú de consola, con **carpetas**.
-- Pestañas **Juegos / Apps / Homebrew / Sistema** (L1 / R1).
-- Carátulas y logos oficiales, fondo del juego con fundido y caché.
-- Ventanas de **cristal líquido**, mando animado con la leyenda de botones.
-- **Fondos**: el arte del juego, animados de serie (aurora boreal, estrellas) o tus
-  imágenes, GIF y vídeos (`/data/aurora/wallpapers`).
-- **Sonidos** de interfaz originales (Cristal, Minimal, Retro) y **música** de fondo
-  (`/data/aurora/music`); efectos propios en `/data/aurora/sounds`.
-- **Tipo de letra** (7 de serie o las tuyas en `/data/aurora/fonts`), tamaño y color.
-- Favoritos (□), carpetas (OPTIONS → Mover a carpeta), ordenación y colores.
-- **Salir**: mantener **L2 + R2** un segundo (○ es «Atrás», para no salir sin querer).
-- Se abre sola tras el jailbreak, y al pulsar **Homebrew Launcher** entra directamente.
+![Órbita](docs/orbita.png)
+
+## Qué hace
+
+- **Icono propio en el inicio**, con su fondo. Al pulsarlo se abre LauncherMount.
+- **Juegos y apps sin pasar por el menú de la PS5**: el juego sustituye a LauncherMount directamente.
+- **Vuelta automática** a LauncherMount al cerrar un juego.
+- **Arranque automático** opcional tras el jailbreak.
+- **Cinco diseños**, carpetas, temas (`theme.ini`), sonidos y tipos de letra.
+
+## Requisitos
+
+- PS5 con jailbreak y **kstuff** (fSELF).
+- **kraken-mount** o **ShadowMount+**, que montan el `.ffpkg` y crean el icono.
+- Cargador de ELF en el puerto **9021** (el del jailbreak o Payload Manager): la app lo usa para cargar su agente.
 
 ## Instalación
 
-Necesitas una PS5 con jailbreak, FTP (puerto 2121) y
-[websrv](https://github.com/ps5-payload-dev/websrv) cargado: websrv es quien da
-pantalla a las apps SDL2.
+1. Descarga de la [última versión](../../releases/latest) `LauncherMount-x.xx.ffpkg`.
+2. Cópialo a **`/data/homebrew/`** (o a la carpeta de juegos que escanee tu montador) por FTP o USB.
+3. En kraken-mount pulsa **Volver a cargar** (ShadowMount+ lo detecta solo). Aparece el icono **LauncherMount**.
+4. Ábrelo. La primera vez carga él mismo su agente (`lm-agent.elf`, que va dentro del `.ffpkg`).
 
-1. Descarga el `.zip` de la última [release](../../releases).
-2. Copia por FTP la carpeta `Aurora` a `/data/homebrew/Aurora`.
-3. Añade `aurora-agent.elf` a los payloads que carga tu autoloader en cada
-   jailbreak (después de websrv).
-4. Abre Aurora una vez desde **Homebrew Launcher**. A partir de ahí se abre sola al
-   arrancar y el icono de Homebrew Launcher entra directo en Aurora.
+### Arranque automático (opcional)
+
+Para que LauncherMount se abra solo después del jailbreak:
+
+1. Copia `lm-agent.elf` (de la release) a Payload Manager como payload local, en `/data/pldmgr/payloads/local/launchermount-agent/`.
+2. Añádelo **el último** al autoload de Payload Manager (`local/launchermount-agent`).
+3. En LauncherMount: **Options → Abrir al arrancar → Sí**.
+
+El agente espera a que kraken-mount haya montado la imagen y entonces abre LauncherMount (unos segundos tras terminar el autoload).
+
+### Actualizar
+
+Copia el `.ffpkg` nuevo **con su nombre de versión** (`LauncherMount-0.67.ffpkg`) y **borra el anterior**: con el mismo nombre, kraken-mount sigue usando la imagen ya montada. Después, **Volver a cargar**.
+
+**Desde la 0.62 o anteriores:** borra `LauncherMount.ffpkg` y quita el icono viejo (LMNT00001) en kraken-mount. websrv y `/data/homebrew/LauncherMount` ya no hacen falta para LauncherMount. Si tenías `aurora-agent` o una versión vieja de `launchermount-agent` en el autoload, sustitúyela por el `lm-agent.elf` nuevo.
+
+## Uso
+
+| Botón | Acción |
+|---|---|
+| Cruceta / stick | Girar / moverse |
+| ✕ | Abrir |
+| ○ | Salir de carpeta / volver al menú PS5 |
+| □ | Favorito |
+| △ | Recargar tema |
+| L1 / R1 | Cambiar de pestaña |
+| Options | Opciones (diseño, tema, fondo, sonido, arranque…) |
+| L2 + R2 (1 s) | Cerrar LauncherMount |
+
+## Personalizar
+
+Todo en **`/data/launchermount/`** (detalle en la presentación PDF, `docs/LauncherMount-presentacion.pdf`):
+
+- `theme.ini`: colores y tipografía.
+- `folders.txt`: carpetas.
+- `covers/<TITLEID>.png` y `logos/<TITLEID>.png`: carátulas y logos.
+- `debug`: si existe (vacío), la app escribe `launchermount.log` paso a paso.
+
+**Aún no en la app nativa:** fondos animados en vídeo, fondos propios (`wallpapers/`), música (`music/`) y tipos de letra propios (`fonts/`), porque la app todavía no puede listar esas carpetas.
 
 ## Cómo funciona
 
-```
- Homebrew Launcher (websrv) ──▶ homebrew.js ──▶ aurora.elf (interfaz SDL2)
-                                                     │ /data/aurora/launch.req
-                     aurora-agent.elf  ◀─────────────┘
-                     · abre el juego elegido / vuelve al inicio
-                     · abre Aurora al arrancar
-```
+- `src/`: la interfaz (SDL2). Con `-DLM_NATIVE` se compila como app nativa (`pkg/native/link.sh`).
+- `pkg/native/`: arranque y compatibilidad de la app nativa (montón propio, `opendir`, `SDL_RWFromFile`, `setjmp`… que una app no puede usar del sistema).
+- `agent/agent.c`: agente residente (payload). Lanza los juegos, vuelve a LauncherMount al cerrarlos, abre LauncherMount al arrancar y copia a `/data/launchermount/mirror` lo que la app no puede leer (iconos y datos de `/user/app` y `/user/appmeta`).
+- `pkg/build-ffpkg.sh`: crea el `.ffpkg` (app LMNT00002 con la interfaz, el agente y el fondo del icono).
 
-- `src/`: la interfaz (diseños, cristal, fondos, sonido, carpetas, opciones).
-- `agent/`: el agente en segundo plano.
-- `homebrew/Aurora/`: lo que va en `/data/homebrew/Aurora` (entrada de websrv,
-  icono y fuentes).
+### Compilar
 
-## Compilar
+- Agente: `make build/lm-agent.elf` con `PS5_PAYLOAD_SDK` (ps5-payload-sdk) definido.
+- `.ffpkg`: `pkg/build-ffpkg.sh`, con:
+  - `KIT`: ps5-homebrew-ui (enlace nativo; viene en `third_party/ps5-homebrew-ui` de Alembic).
+  - `NTOOL`: ps5-native-tool.
+  - `LIBC`: el `libc.prx` del kit.
+  - `SDK`: stubs del ps5-payload-sdk.
+  - `ALEMBIC`: Alembic (carpeta → `.ffpkg`).
+  - Los ports de SDL2 en `/opt/ps5-payload-sdk`.
 
-En Linux (o WSL), con `ps5-payload-sdk` y sus ports de SDL2, SDL2_ttf y SDL2_image:
+## Licencia
 
-```sh
-export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-make
-```
+GPL-3.0. `agent/pt.c` y `agent/elfldr.c` proceden de [websrv](https://github.com/ps5-payload-dev/websrv) (John Törnblom, GPL-3.0). `pkg/native/app_heap.c` y `runtime_shims.c` proceden de ps5-homebrew-ui (BlackBearReloaded, GPL-3.0). Tipos de letra con licencia OFL (archivos junto a cada fuente).
 
-Sale todo en `build/`.
+---
 
-## Créditos y licencia
-
-- La secuencia de lanzamiento del agente sigue la de
-  [websrv](https://github.com/ps5-payload-dev/websrv), de John Törnblom (GPL-3.0).
-- Vídeo con FFmpeg y audio con SDL2_mixer, de los ports de ps5-payload-sdk.
-- Fuentes: Inter, Space Grotesk, Instrument Serif, Sora, Outfit, Orbitron, Exo 2,
-  Rajdhani, Nunito y Fraunces (SIL Open Font License, licencias en
-  `homebrew/Aurora/assets`).
-- Aurora se distribuye bajo **GPL-3.0** (ver `LICENSE`).
-
-Proyecto sin relación con Sony Interactive Entertainment.
+**English:** LauncherMount is a launcher for jailbroken PS5 consoles (tested on 12.60) with five layouts. Since 0.63 it is a native app (LMNT00002) in its own `.ffpkg`: no websrv, no browser, no "Homebrew Launcher". Copy `LauncherMount-x.xx.ffpkg` to `/data/homebrew/`, reload kraken-mount (or ShadowMount+) and open the LauncherMount icon. Games launch without the PS5 menu and return to LauncherMount when closed. For autostart after the jailbreak, add `lm-agent.elf` last to Payload Manager's autoload and turn on Options → "Abrir al arrancar".

@@ -1,4 +1,4 @@
-/* Aurora Launcher - escaneo de juegos instalados
+/* LauncherMount - escaneo de juegos instalados
  *
  * Los metadatos de cada juego instalado están en /user/appmeta/<TITLEID>/
  * (icon0.png y, según el juego, pic0.png/pic1.png y param.json).
@@ -14,11 +14,16 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef LM_NATIVE        /* 0.60: la app no puede leer /user; el agente lo copia aquí */
+#define APPMETA "/data/launchermount/mirror/appmeta"
+#define APPDIR  "/data/launchermount/mirror/app"
+#else
 #define APPMETA "/user/appmeta"
 #define APPDIR  "/user/app"
-#define COVERS  "/data/aurora/covers"   /* carátulas: <TITLEID>.png o .jpg */
-#define LOGOS   "/data/aurora/logos"    /* logos oficiales: <TITLEID>.png */
-#define FAVS    "/data/aurora/favorites.txt"
+#endif
+#define COVERS  "/data/launchermount/covers"   /* carátulas: <TITLEID>.png o .jpg */
+#define LOGOS   "/data/launchermount/logos"    /* logos oficiales: <TITLEID>.png */
+#define FAVS    "/data/launchermount/favorites.txt"
 
 static int exists(const char *p) {
   struct stat st;
@@ -171,6 +176,12 @@ static int add_title(SDL_Renderer *r, game_t *g, const char *meta, const char *i
   if (homebrew) g->category = CAT_HOMEBREW;
   else g->category = (json && json_int(json, "applicationCategoryType", 0) != 0) ? CAT_APP : CAT_GAME;
   if (json) json_str(json, "contentVersion", g->version, sizeof(g->version));
+  if (json) {                                  /* apps web (Homebrew Launcher, Payload Manager...) */
+    char *w = g->uri;
+    json_str(json, "deeplinkUri", g->uri, sizeof(g->uri));
+    for (char *r = g->uri; *r; r++) if (!(r[0] == '\\' && r[1] == '/')) *w++ = *r;   /* "\/" -> "/" */
+    *w = 0;
+  }
   free(json);
   return 1;
 }
@@ -179,15 +190,38 @@ int library_scan(SDL_Renderer *r, game_t *out, int max) {
   char meta[512];
   struct dirent *e;
   int n = 0;
-  /* AURORA_APPMETA / AURORA_APPDIR permiten probar en el PC */
-  const char *appmeta = getenv("AURORA_APPMETA") ? getenv("AURORA_APPMETA") : APPMETA;
-  const char *appdir  = getenv("AURORA_APPDIR")  ? getenv("AURORA_APPDIR")  : APPDIR;
+  /* LM_APPMETA / LM_APPDIR permiten probar en el PC */
+  const char *appmeta = getenv("LM_APPMETA") ? getenv("LM_APPMETA") : APPMETA;
+  const char *appdir  = getenv("LM_APPDIR")  ? getenv("LM_APPDIR")  : APPDIR;
   DIR *d;
 
+#ifdef LM_NATIVE
+  {                                   /* 0.63: el índice que escribe el agente (list.txt) */
+    char *list = read_file("/data/launchermount/mirror/list.txt", 64 * 1024), *line2, *tok, *sv;
+    if (list) {
+      line2 = strchr(list, '\n');
+      if (line2) *line2++ = 0;
+      for (tok = strtok_r(list, ";\r\n", &sv); tok && n < max; tok = strtok_r(NULL, ";\r\n", &sv)) {
+        if (!is_title_id(tok) || !strcmp(tok, "AURA00001") || !strncmp(tok, "LMNT0000", 8)) continue;
+        snprintf(meta, sizeof(meta), "%s/%s", appmeta, tok);
+        n += add_title(r, &out[n], meta, tok, 0);
+      }
+      for (tok = line2 ? strtok_r(line2, ";\r\n", &sv) : NULL; tok && n < max; tok = strtok_r(NULL, ";\r\n", &sv)) {
+        if (!is_title_id(tok) || already(out, n, tok) || !strcmp(tok, "AURA00001") || !strncmp(tok, "LMNT0000", 8)) continue;
+        snprintf(meta, sizeof(meta), "%s/%s/sce_sys", appdir, tok);
+        n += add_title(r, &out[n], meta, tok, 1);
+      }
+      free(list);
+      qsort(out, n, sizeof(game_t), by_name);
+      return n;
+    }
+  }
+#endif
   /* 1. juegos instalados */
   if ((d = opendir(appmeta))) {
     while ((e = readdir(d)) && n < max) {
-      if (!is_title_id(e->d_name) || !strcmp(e->d_name, "AURA00001")) continue;
+      if (!is_title_id(e->d_name) || !strcmp(e->d_name, "AURA00001") ||
+          !strncmp(e->d_name, "LMNT0000", 8)) continue;    /* el icono de LauncherMount (PKG) */
       snprintf(meta, sizeof(meta), "%s/%s", appmeta, e->d_name);
       n += add_title(r, &out[n], meta, e->d_name, 0);
     }
@@ -197,7 +231,7 @@ int library_scan(SDL_Renderer *r, game_t *out, int max) {
   if ((d = opendir(appdir))) {
     while ((e = readdir(d)) && n < max) {
       if (!is_title_id(e->d_name) || already(out, n, e->d_name) ||
-          !strcmp(e->d_name, "AURA00001")) continue;   /* el propio icono de LauncherMount */
+          !strcmp(e->d_name, "AURA00001") || !strncmp(e->d_name, "LMNT0000", 8)) continue;   /* el propio icono de LauncherMount */
       snprintf(meta, sizeof(meta), "%s/%s/sce_sys", appdir, e->d_name);
       n += add_title(r, &out[n], meta, e->d_name, 1);
     }
@@ -214,7 +248,7 @@ int library_scan(SDL_Renderer *r, game_t *out, int max) {
  * del original, que se reduce y se guarda en la caché. Al llegar, el fondo
  * nuevo aparece con un fundido sobre el anterior.
  */
-#define CACHE "/data/aurora/cache"
+#define CACHE "/data/launchermount/cache"
 
 static SDL_Thread *bg_thread;
 static SDL_mutex  *bg_mtx;
@@ -279,7 +313,7 @@ void library_bg_update(SDL_Renderer *r, game_t *g, float dt) {
   if (!bg_mtx) {
     bg_mtx = SDL_CreateMutex();
     bg_cv = SDL_CreateCond();
-    bg_thread = SDL_CreateThread(bg_worker, "aurora-bg", NULL);
+    bg_thread = SDL_CreateThread(bg_worker, "lm-bg", NULL);
   }
   if (g != requested) {
     requested = g;

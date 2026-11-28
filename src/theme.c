@@ -1,9 +1,11 @@
-/* Aurora Launcher - lector de temas en formato "clave = valor" */
+/* LauncherMount - lector de temas en formato "clave = valor" */
 #include "theme.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <unistd.h>
+#include "launch.h"
 
 static SDL_Color rgba(Uint8 r, Uint8 g, Uint8 b, Uint8 a) {
   SDL_Color c = { r, g, b, a };
@@ -24,9 +26,36 @@ void theme_defaults(theme_t *t) {
   t->planet_min  = 36;
   t->planet_max  = 140;
   t->disc_out    = 110;
-  snprintf(t->font, sizeof(t->font), "assets/Inter-Regular.ttf");
-  snprintf(t->font_bold, sizeof(t->font_bold), "assets/SpaceGrotesk-Bold.ttf");
-  snprintf(t->font_serif, sizeof(t->font_serif), "assets/InstrumentSerif-Regular.ttf");
+  snprintf(t->font, sizeof(t->font), LM_APP_BASE "/assets/Inter-Regular.ttf");
+  snprintf(t->font_bold, sizeof(t->font_bold), LM_APP_BASE "/assets/SpaceGrotesk-Bold.ttf");
+  snprintf(t->font_serif, sizeof(t->font_serif), LM_APP_BASE "/assets/InstrumentSerif-Regular.ttf");
+}
+
+
+/* 0.55: los temas de antes de la 0.49 podían apuntar a /data/aurora o a
+ * /data/homebrew/Aurora (ya no existen): se corrige la ruta y, si la fuente no
+ * está, se vuelve a la de serie. Sin fuente no se ve ningún texto. */
+static void fix_font(char *path, size_t size, const char *def) {
+  static const char *old[][2] = {
+    { "/data/homebrew/Aurora/", LM_APP_BASE "/" },
+    { "/data/homebrew/LauncherMount/", LM_APP_BASE "/" },
+    { "/data/aurora/", "/data/launchermount/" },
+  };
+  char buf[512];
+  /* 0.57: rutas relativas a absolutas (en la PS5 una ruta relativa puede
+   * fallar con EINVAL según cómo se haya abierto la app) */
+  if (path[0] && path[0] != '/') {
+    snprintf(buf, sizeof(buf), LM_APP_BASE "/%s", path);
+    snprintf(path, size, "%s", buf);
+  }
+  for (size_t i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
+    size_t n = strlen(old[i][0]);
+    if (!strncmp(path, old[i][0], n)) {
+      snprintf(buf, sizeof(buf), "%s%s", old[i][1], path + n);
+      snprintf(path, size, "%s", buf);
+    }
+  }
+  if (access(path, R_OK)) snprintf(path, size, "%s", def);
 }
 
 /* "#RRGGBB" o "#RRGGBBAA" */
@@ -82,6 +111,9 @@ int theme_load(theme_t *t, const char *path) {
     else if (!strcmp(key, "font_serif")) snprintf(t->font_serif, sizeof(t->font_serif), "%s", val);
   }
   fclose(f);
+  fix_font(t->font, sizeof(t->font), LM_APP_BASE "/assets/Inter-Regular.ttf");
+  fix_font(t->font_bold, sizeof(t->font_bold), LM_APP_BASE "/assets/SpaceGrotesk-Bold.ttf");
+  fix_font(t->font_serif, sizeof(t->font_serif), LM_APP_BASE "/assets/InstrumentSerif-Regular.ttf");
   if (t->orbit_count < 3) t->orbit_count = 3;
   if (t->orbit_count > 15) t->orbit_count = 15;
   return 0;

@@ -1,0 +1,10 @@
+{
+  "applicationCategoryType": 65536,
+  "titleId": "LMNT00001",
+  "localizedParameters": {
+    "defaultLanguage": "es-ES",
+    "es-ES": { "titleName": "LauncherMount" },
+    "en-US": { "titleName": "LauncherMount" }
+  },
+  "deeplinkUri": "http://127.0.0.1:9095/open"
+}

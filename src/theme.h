@@ -1,4 +1,4 @@
-/* Aurora Launcher - tema visual (colores y tamaños leídos de un .ini) */
+/* LauncherMount - tema visual (colores y tamaños leídos de un .ini) */
 #pragma once
 #include <SDL2/SDL.h>
 

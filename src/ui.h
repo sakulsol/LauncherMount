@@ -1,4 +1,4 @@
-/* Aurora Launcher - pantalla principal: diseños Órbita, Editorial y Constelación */
+/* LauncherMount - pantalla principal: diseños Órbita, Editorial y Constelación */
 #pragma once
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>

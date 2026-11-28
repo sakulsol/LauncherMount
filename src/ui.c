@@ -1,4 +1,4 @@
-/* Aurora Launcher - pantalla "Órbita"
+/* LauncherMount - pantalla "Órbita"
  *
  * Coordenadas lógicas 1280x720. Todo se dibuja por software (ver main.c).
  * En la PS5 los rectángulos semitransparentes (SDL_RenderFillRect) no se
@@ -784,7 +784,7 @@ static void draw_options(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
   }
 
   char foot[80];
-  snprintf(foot, sizeof(foot), "Aurora 0.21  ·  %s", v->free_space[0] ? v->free_space : "");
+  snprintf(foot, sizeof(foot), "LauncherMount 0.67  ·  %s", v->free_space[0] ? v->free_space : "");
   set_color(r, t->line);
   SDL_RenderDrawLine(r, x + 32, UI_H - 66, x + w - 32, UI_H - 66);
   draw_text(r, f->tiny, foot, x + 32, UI_H - 52, t->text_dim, 0, 0);
@@ -796,7 +796,7 @@ static void draw_options(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
 void ui_draw_loading(SDL_Renderer *r, const theme_t *t, const fonts_t *f, const char *msg) {
   set_color(r, t->bg);
   SDL_RenderClear(r);
-  draw_text(r, f->small, "AURORA", UI_W / 2, UI_H / 2 - 50, t->accent, 1, 0);
+  draw_text(r, f->small, "LAUNCHERMOUNT", UI_W / 2, UI_H / 2 - 50, t->accent, 1, 0);
   draw_text(r, f->title, msg, UI_W / 2, UI_H / 2 - 20, t->text, 1, 0);
 }
 
@@ -897,7 +897,7 @@ static void draw_editorial(SDL_Renderer *r, const theme_t *t, const fonts_t *f, 
   int nw = draw_text(r, f->serif_big, buf, L - slide, 86, t->accent, 0, 0);
   int tx = L + nw + 28 - slide / 2;
   snprintf(buf, sizeof(buf), "%s  ·  %s", CAT_LABEL[shown->category],
-           shown->category == CAT_GAME ? "PS5" : shown->category == CAT_SYSTEM ? "AURORA" : "PS5");
+           shown->category == CAT_GAME ? "PS5" : shown->category == CAT_SYSTEM ? "LAUNCHERMOUNT" : "PS5");
   draw_text(r, f->tiny, buf, tx, 124, t->text_dim, 0, 0);
   int nl = wrap_text(f->serif, shown->name, 760 - tx, lines);
   for (int i = 0; i < nl; i++) draw_text(r, f->serif, lines[i], tx, 142 + i * 58, t->text, 0, 790 - tx);
@@ -1300,18 +1300,35 @@ static void draw_classic(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
 /* =====================================================================
  * Pantalla completa
  * ===================================================================== */
+
+#ifdef LM_NATIVE
+void lm_trace(const char *s);
+static int ui_frames;
+#define UT(m) do { if (ui_frames < 2) lm_trace("dibujo: " m); } while (0)
+#else
+#define UT(m) do { } while (0)
+#endif
 void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
              const view_t *v, const anim_t *a) {
+  UT("empieza");
   set_color(r, t->bg);
   SDL_RenderClear(r);
 
   if (v->count == 0) {
     g_blur = NULL;
+    UT("vacio: pestanas...");
     draw_tabs(r, t, f, v, a);
+    UT("vacio: estado...");
     draw_status(r, t, f, v);
+    UT("vacio: textos...");
     draw_text(r, f->title, "Nada en esta pestaña", UI_W / 2, UI_H / 2 - 30, t->text, 1, 0);
     draw_text(r, f->body, "Cambia de pestaña con L1 / R1", UI_W / 2, UI_H / 2 + 20, t->text_dim, 1, 0);
+    UT("vacio: mando...");
     draw_controller(r, t, f, a);
+    UT("vacio: fin");
+#ifdef LM_NATIVE
+    ui_frames++;
+#endif
     if (v->opts_open) draw_options(r, t, f, v);
     return;
   }
@@ -1322,6 +1339,7 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
   g_glass_tint = t->glass_tint;
   g_glass_blur = t->glass_blur;
 
+  UT("fondo...");
   int wall = t->bg_mode != BG_ART && bg_draw(r, 0);   /* fondo propio o animado */
   SDL_Texture *bg = library_bg_art(), *prev = library_bg_prev();
   if (wall) {                                          /* arte del juego encima, suave */
@@ -1348,6 +1366,7 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
     fill_rrect(r, 0, 0, UI_W, UI_H, 0, with_alpha(t->bg, 255 - t->art_alpha));
   }
 
+  UT("diseno...");
   switch (t->layout) {
     case 1:  draw_editorial(r, t, f, v, a, shown); break;
     case 2:  draw_constellation(r, t, f, v, a, shown); break;
@@ -1356,11 +1375,15 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
     default: draw_orbit(r, t, f, v, a, shown); break;
   }
 
+  UT("pestanas...");
   draw_tabs(r, t, f, v, a);
   if (!v->opts_open) {               /* con Opciones abierto, nada detrás del cristal */
+    UT("estado...");
     draw_status(r, t, f, v);
+    UT("mando...");
     draw_controller(r, t, f, a);
   }
+  UT("contador...");
 
   if (v->status) draw_text(r, f->small, v->status, 48, UI_H - 40, t->accent, 0, 0);
   else {
@@ -1370,12 +1393,16 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
     draw_text(r, f->tiny, "Salir: mantén L2 + R2", 48 + w + 24, UI_H - 38, t->text_dim, 0, 0);
   }
 
+  UT("fin");
+#ifdef LM_NATIVE
+  ui_frames++;
+#endif
   if (v->exit_hold > 0) {                             /* aviso de salida con barra */
     int w = 380, h = 92, x = (UI_W - w) / 2, y = (UI_H - h) / 2;
     float p = v->exit_hold > 1 ? 1 : v->exit_hold;
     fill_rrect(r, 0, 0, UI_W, UI_H, 0, with_alpha(t->bg, (int)(190 * p)));
     glass(r, t, x, y, w, h, 22);
-    draw_text(r, f->body, "Saliendo de Aurora…", x + w / 2, y + 20, t->text, 1, 0);
+    draw_text(r, f->body, "Saliendo de LauncherMount…", x + w / 2, y + 20, t->text, 1, 0);
     fill_rrect(r, x + 32, y + 58, w - 64, 8, 4, with_alpha(t->text, 40));
     fill_rrect(r, x + 32, y + 58, (int)((w - 64) * p), 8, 4, t->accent);
   }

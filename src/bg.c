@@ -1,9 +1,9 @@
-/* Aurora Launcher - fondos de pantalla
+/* LauncherMount - fondos de pantalla
  *
  * Modos:
  *   BG_ART       el arte del juego seleccionado (el de siempre)
- *   BG_LIVE      animados de serie, dibujados por Aurora: aurora boreal y estrellas
- *   BG_IMAGE     imágenes propias (.png .jpg .bmp) de /data/aurora/wallpapers
+ *   BG_LIVE      animados de serie, dibujados por LauncherMount: aurora boreal y estrellas
+ *   BG_IMAGE     imágenes propias (.png .jpg .bmp) de /data/launchermount/wallpapers
  *   BG_MOTION    animados propios (.gif .mp4 .webm .mkv .mov) de la misma carpeta
  *
  * Los vídeos se decodifican con FFmpeg en un hilo aparte, reducidos a 640x360,
@@ -20,13 +20,13 @@
 
 #include <SDL2/SDL_image.h>
 
-#ifndef AURORA_NO_VIDEO          /* AURORA_NO_VIDEO: pruebas en PC sin FFmpeg */
+#ifndef LM_NO_VIDEO          /* LM_NO_VIDEO: pruebas en PC sin FFmpeg */
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
 #endif
 
-#define WALL_DIR  "/data/aurora/wallpapers"
+#define WALL_DIR  "/data/launchermount/wallpapers"
 #define MAX_FILES 64
 #define LIVE_W    320
 #define LIVE_H    180
@@ -80,7 +80,7 @@ static int cmp_names(const void *a, const void *b) { return strcasecmp(a, b); }
 void bg_scan(void) {
   static const char *const IMG_EXT[] = { ".png", ".jpg", ".jpeg", ".bmp", NULL };
   static const char *const MOV_EXT[] = { ".gif", ".mp4", ".webm", ".mkv", ".mov", NULL };
-  const char *env = getenv("AURORA_WALLPAPERS");
+  const char *env = getenv("LM_WALLPAPERS");
   DIR *d;
   struct dirent *e;
   if (env) snprintf(wall_dir, sizeof(wall_dir), "%s", env);
@@ -119,7 +119,7 @@ const char *bg_name(int mode, int index) {
 
 /* ---------------- vídeo (FFmpeg) ---------------- */
 
-#ifdef AURORA_NO_VIDEO
+#ifdef LM_NO_VIDEO
 static int video_worker(void *unused) { return 0; }
 #else
 static int video_worker(void *unused) {
@@ -272,7 +272,7 @@ static void load(SDL_Renderer *r, int mode, int index) {
       if (vid_tex) SDL_SetTextureScaleMode(vid_tex, SDL_ScaleModeLinear);
       if (!vid_mtx) vid_mtx = SDL_CreateMutex();
       vid_quit = 0; vid_new = 0;
-      vid_thread = SDL_CreateThread(video_worker, "aurora-video", NULL);
+      vid_thread = SDL_CreateThread(video_worker, "lm-video", NULL);
     }
   }
 }

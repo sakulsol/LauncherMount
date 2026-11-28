@@ -1,4 +1,6 @@
-/* Aurora Launcher - bucle principal
+#include <pthread.h>
+#include <signal.h>
+/* LauncherMount - bucle principal
  *
  * Toda la pantalla se dibuja por software en una imagen de 1280x720 y se envía
  * entera a la GPU una vez por fotograma.
@@ -15,6 +17,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_ttf.h>
+#include <unistd.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -27,6 +30,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/statvfs.h>
+#include <sys/stat.h>
 
 #include "gfx.h"
 #include "launch.h"
@@ -36,8 +40,8 @@
 #include "theme.h"
 #include "ui.h"
 
-#define THEME_PATH    AURORA_DIR "/theme.ini"
-#define SETTINGS_PATH AURORA_DIR "/settings.ini"
+#define THEME_PATH    LM_DIR "/theme.ini"
+#define SETTINGS_PATH LM_DIR "/settings.ini"
 #define HOME_ID       "HOME"
 #define RESCAN_ID     "RESCAN"
 
@@ -54,7 +58,7 @@ static const char *ART_NAMES[]    = { "Tenue", "Visible", "No" };
 static const char *BG_MODE_NAMES[] = { "Arte del juego", "Animado", "Imagen propia", "Vídeo/GIF propio" };
 static const char *SFX_NAMES[]    = { "Cristal", "Minimal", "Retro", "Sin sonido" };
 
-/* Tipos de letra de serie (todas SIL OFL, en assets/fonts) y propios de /data/aurora/fonts */
+/* Tipos de letra de serie (todas SIL OFL, en assets/fonts) y propios de /data/launchermount/fonts */
 typedef struct { const char *name, *body, *bold; int synth; } font_preset_t;
 static const font_preset_t FONT_PRESETS[] = {
   { "Inter + Space Grotesk", "assets/Inter-Regular.ttf", "assets/SpaceGrotesk-Bold.ttf", 0 },
@@ -66,7 +70,7 @@ static const font_preset_t FONT_PRESETS[] = {
   { "Fraunces", "assets/fonts/Fraunces.ttf", "assets/fonts/Fraunces.ttf", 1 },
 };
 #define FONT_PRESETS_N (int)(sizeof(FONT_PRESETS) / sizeof(FONT_PRESETS[0]))
-#define USER_FONTS AURORA_DIR "/fonts"
+#define USER_FONTS LM_DIR "/fonts"
 static char user_fonts[32][96];
 static int  n_user_fonts;
 static const float FONT_SCALES[] = { 0.88f, 1.0f, 1.15f };
@@ -103,7 +107,7 @@ static const char *FOLDER_PRESETS[] = { "Acción", "Aventura", "Carreras", "Depo
                                         "Rol", "Terror", "Plataformas", "Familiar", "Retro", "Multijugador",
                                         "Pendientes", "Terminados", "Multimedia", "Utilidades" };
 #define FOLDER_PRESETS_N (int)(sizeof(FOLDER_PRESETS) / sizeof(FOLDER_PRESETS[0]))
-#define FOLDERS_PATH AURORA_DIR "/folders.txt"
+#define FOLDERS_PATH LM_DIR "/folders.txt"
 static game_t folder_items[32];
 
 static struct { int accent, art, sort, glass, cases, layout, bgmode, bgwhich, sfx, sfxvol, music, musicvol,
@@ -112,8 +116,8 @@ static struct { int accent, art, sort, glass, cases, layout, bgmode, bgwhich, sf
 enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_FONT, OPT_FONTSIZE, OPT_TEXTCOLOR, OPT_BGMODE, OPT_BGWHICH, OPT_ART, OPT_GLASS, OPT_CASE, OPT_SORT,
        OPT_SFX, OPT_SFXVOL, OPT_MUSIC, OPT_MUSICVOL, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
 
-#define AUTOSTART_PATH AURORA_DIR "/autostart"
-#define DIRECT_PATH    AURORA_DIR "/direct"    /* homebrew.js abre Aurora al cargar la lista */
+#define AUTOSTART_PATH LM_DIR "/autostart"
+#define DIRECT_PATH    LM_DIR "/direct"    /* homebrew.js abre LauncherMount al cargar la lista */
 
 static int flag_on(const char *path) {
   FILE *f = fopen(path, "r");
@@ -233,12 +237,40 @@ static void vol_bar(char *out, int v) {
   for (int i = 0; i < 10; i++) k += snprintf(out + k, 48 - k, "%s", i < v ? "▮" : "▯");
 }
 
+static void trace(const char *step);
 static void load_theme(theme_t *t, fonts_t *f) {
   theme_defaults(t);
-  if (theme_load(t, THEME_PATH)) theme_load(t, "theme.ini"); /* copia de la carpeta del homebrew */
+  trace("tema: valores de serie");
+  if (theme_load(t, THEME_PATH)) theme_load(t, LM_APP_BASE "/theme.ini"); /* copia de la carpeta del homebrew */
+  trace("tema: theme.ini leido");
   apply_settings(t);
+  trace("tema: ajustes aplicados");
+  {                                     /* 0.57: fuentes de serie con ruta absoluta */
+    char *ps[] = { t->font, t->font_bold, t->font_serif };
+    size_t sz[] = { sizeof(t->font), sizeof(t->font_bold), sizeof(t->font_serif) };
+    char buf[512];
+    for (int i = 0; i < 3; i++)
+      if (ps[i][0] && ps[i][0] != '/') {
+        snprintf(buf, sizeof(buf), LM_APP_BASE "/%s", ps[i]);
+        snprintf(ps[i], sz[i], "%s", buf);
+      }
+  }
   ui_fonts_close(f);
-  if (ui_fonts_open(f, t)) fprintf(stderr, "aurora: no se pudo abrir la fuente %s\n", t->font);
+  trace("tema: abriendo fuentes...");
+  trace(t->font);
+  if (ui_fonts_open(f, t)) fprintf(stderr, "launchermount: no se pudo abrir la fuente %s\n", t->font);
+  {                                     /* 0.56: diagnóstico de los textos */
+    char msg[900], cwd[256] = "?";
+    trace("tema: fuentes abiertas");
+#ifndef LM_NATIVE
+    if (!getcwd(cwd, sizeof(cwd))) snprintf(cwd, sizeof(cwd), "?");
+#endif
+    snprintf(msg, sizeof(msg), "fuentes: cwd=%s font=%s (%s) bold=%s (%s) ajuste=%d tam=%d color=%d body=%p",
+             cwd, t->font, access(t->font, R_OK) ? "NO" : "ok", t->font_bold, access(t->font_bold, R_OK) ? "NO" : "ok",
+             settings.font, settings.fontsize, settings.textcolor, (void *)f->body);
+    trace(msg);
+    if (!f->body) trace(TTF_GetError());
+  }
 }
 
 /* Icono generado: círculo de color con texto, para las entradas de Sistema. */
@@ -293,7 +325,7 @@ static int by_fav_then_name(const void *a, const void *b) {
 }
 
 /* ---------- carpetas (diseño Clásico) ----------
- * /data/aurora/folders.txt: una línea "TITLEID|Carpeta" por juego. */
+ * /data/launchermount/folders.txt: una línea "TITLEID|Carpeta" por juego. */
 static void load_folders(void) {
   char line[96];
   FILE *f = fopen(FOLDERS_PATH, "r");
@@ -462,11 +494,173 @@ static void read_system_info(view_t *v) {
              (double)st.f_bavail * st.f_frsize / 1e9);
 }
 
+/* Última imagen de la interfaz, guardada al lanzar un juego: al volver se
+ * muestra nada más abrir la ventana, mientras se carga todo lo demás. */
+#define LAST_FRAME LM_DIR "/cache/last.bmp"
+
+/* Efecto de televisor antigua sobre la imagen `frame`: apagado (off = 1, la
+ * imagen se aplasta en una línea, la línea en un punto y se apaga) o encendido
+ * (off = 0, al revés). Unos 0,4 s. */
+static void tv_effect(SDL_Renderer *screen, SDL_Texture *frame, int off) {
+  const int steps = 24;
+  int w, h;
+  SDL_GetRendererOutputSize(screen, &w, &h);
+  SDL_SetRenderDrawBlendMode(screen, SDL_BLENDMODE_ADD);
+  for (int i = 0; i <= steps; i++) {
+    float t = (float)(off ? i : steps - i) / steps;   /* 0 = imagen entera, 1 = negro */
+    SDL_SetRenderDrawColor(screen, 0, 0, 0, 255);
+    SDL_RenderClear(screen);
+    if (t < 0.55f) {                                   /* se aplasta en vertical y se aclara */
+      float k = t / 0.55f, f = (1 - k) * (1 - k);
+      int lh = (int)(h * f); if (lh < 4) lh = 4;
+      SDL_Rect d = { 0, (h - lh) / 2, w, lh };
+      SDL_RenderCopy(screen, frame, NULL, &d);
+      SDL_SetRenderDrawColor(screen, 255, 255, 255, (Uint8)(200 * k));
+      SDL_RenderFillRect(screen, &d);
+    } else if (t < 0.85f) {                            /* la línea se encoge a un punto */
+      float k = (t - 0.55f) / 0.3f;
+      int lw = (int)(w * (1 - k) * (1 - k)); if (lw < 8) lw = 8;
+      SDL_Rect d = { (w - lw) / 2, h / 2 - 2, lw, 4 };
+      SDL_SetRenderDrawColor(screen, 235, 245, 255, 255);
+      SDL_RenderFillRect(screen, &d);
+    } else {                                           /* el punto se apaga */
+      Uint8 c = (Uint8)(255 * (1 - (t - 0.85f) / 0.15f));
+      SDL_Rect d = { w / 2 - 5, h / 2 - 5, 10, 10 };
+      SDL_SetRenderDrawColor(screen, c, c, c, 255);
+      SDL_RenderFillRect(screen, &d);
+    }
+    SDL_RenderPresent(screen);
+    SDL_Delay(16);
+  }
+  SDL_SetRenderDrawBlendMode(screen, SDL_BLENDMODE_NONE);
+  SDL_SetRenderDrawColor(screen, 0, 0, 0, 255);
+}
+
+/* Traza de arranque (diagnóstico de la app LMNT00001): /data/launchermount/launchermount.log */
+void lm_trace(const char *s);
+static void trace(const char *step);
+void lm_trace(const char *s) { trace(s); }
+#ifdef LM_NATIVE
+void hui_heap_stats(size_t *live, size_t *peak, size_t *blocks, size_t *failures);
+size_t hui_heap_capacity(void);
+static void trace_heap(const char *when) {
+  size_t live, peak, blocks, fails; char m[160];
+  hui_heap_stats(&live, &peak, &blocks, &fails);
+  snprintf(m, sizeof m, "memoria (%s): en uso %zu MB, pico %zu MB de %zu MB, fallos %zu",
+           when, live >> 20, peak >> 20, hui_heap_capacity() >> 20, fails);
+  trace(m);
+}
+#else
+#define trace_heap(w) do { } while (0)
+#endif
+static void trace(const char *step) {
+  /* 0.63: solo con /data/launchermount/debug (vacío) existe el registro paso a paso */
+  static int on = -1;
+  if (on < 0) on = !access("/data/launchermount/debug", F_OK);
+  if (!on) return;
+  FILE *f = fopen("/data/launchermount/launchermount.log", "a");
+  if (f) { fprintf(f, "%ld %s\n", (long)time(NULL), step); fclose(f); }
+}
+
+
+#ifdef LM_NATIVE
+/* ---- 0.60: LauncherMount como app nativa (LMNT00001) ----
+ * El agente (payload) hace lo que una app no puede: lanzar juegos y leer /user.
+ * Si no está en marcha, la app lo carga ella misma con el cargador de ELF (9021). */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+void hui_release_splash(void);
+
+static int port_up(int port) {
+  struct sockaddr_in sa;
+  int s = socket(AF_INET, SOCK_STREAM, 0), r;
+  if (s < 0) return 0;
+  memset(&sa, 0, sizeof(sa));
+  sa.sin_len = sizeof(sa); sa.sin_family = AF_INET; sa.sin_port = htons(port); sa.sin_addr.s_addr = htonl(0x7f000001);
+  r = connect(s, (struct sockaddr *)&sa, sizeof(sa));
+  close(s);
+  return r == 0;
+}
+
+static void native_agent(void) {
+  char buf[65536];
+  struct sockaddr_in sa;
+  int fd, s, n;
+  /* 0.63: un agente anterior (sin el índice list.txt del espejo) se sustituye */
+  if (port_up(9095)) {
+    FILE *pf = fopen(LM_DIR "/agent.proto", "r");
+    int proto = 0;
+    if (pf) { if (fscanf(pf, "%d", &proto) != 1) proto = 0; fclose(pf); }
+    if (proto >= 7) return;
+  }
+  trace(port_up(9095) ? "agente: version antigua, se carga el nuevo" : "agente: no responde, se carga");
+  if ((fd = open(LM_APP_BASE "/assets/lm-agent.elf", O_RDONLY)) < 0) { trace("agente: falta lm-agent.elf"); return; }
+  if ((s = socket(AF_INET, SOCK_STREAM, 0)) < 0) { close(fd); return; }
+  memset(&sa, 0, sizeof(sa));
+  sa.sin_len = sizeof(sa); sa.sin_family = AF_INET; sa.sin_port = htons(9021); sa.sin_addr.s_addr = htonl(0x7f000001);
+  if (connect(s, (struct sockaddr *)&sa, sizeof(sa))) { trace("agente: no hay cargador en 9021"); close(s); close(fd); return; }
+  while ((n = read(fd, buf, sizeof(buf))) > 0) if (write(s, buf, n) != n) break;
+  close(fd); close(s);
+  for (int i = 0; i < 50 && !port_up(9095); i++) usleep(100 * 1000);
+  trace(port_up(9095) ? "agente: cargado" : "agente: sigue sin responder");
+}
+
+/* pide al agente la biblioteca y espera (máx. 8 s) a que tenga iconos y nombres */
+static void native_mirror(void) {
+  long t0 = (long)time(NULL), t = 0;
+  int phase = 0;
+  FILE *f = fopen(LM_DIR "/mirror.req", "w");
+  if (f) fclose(f);
+  for (int i = 0; i < 80; i++) {
+    FILE *s = fopen(LM_DIR "/mirror/.stamp", "r");
+    if (s) { if (fscanf(s, "%ld %d", &t, &phase) != 2) t = 0; fclose(s); }
+    if (t >= t0 && phase >= 1) { trace("biblioteca lista"); return; }
+    usleep(100 * 1000);
+  }
+  trace("biblioteca: el agente no contestó a tiempo (se usa la anterior)");
+}
+#endif
+
+static int real_main(int argc, char **argv);
+
+/* En la app LMNT00001 el hilo principal es el del eboot anfitrión, y SDL se
+ * caía al usar su almacenamiento por hilo (TLS). Se ejecuta todo en un hilo
+ * nuevo de pthread, con su TLS completo (con websrv no cambia nada). */
+struct main_args { int argc; char **argv; int rc; };
+static void *main_thread(void *p) {
+  struct main_args *a = p;
+  a->rc = real_main(a->argc, a->argv);
+  return NULL;
+}
+
 int main(int argc, char **argv) {
+  struct main_args a = { argc, argv, 0 };
+  pthread_attr_t at;
+  pthread_t th;
+  trace("main");
+  pthread_attr_init(&at);
+  pthread_attr_setstacksize(&at, 16 * 1024 * 1024);
+  if (pthread_create(&th, &at, main_thread, &a)) { trace("pthread_create fallo"); return real_main(argc, argv); }
+  pthread_join(th, NULL);
+  return a.rc;
+}
+
+static int real_main(int argc, char **argv) {
   int trig_l = 0, trig_r = 0;
-  if (!flag_on(AURORA_DIR "/direct_init")) {           /* 0.18: apertura directa activada de serie */
+  trace("hilo nuevo");
+  /* 0.55: las fuentes de serie van con ruta relativa (assets/...): se fija la
+   * carpeta de la app, la abra quien la abra (agente, websrv, autoarranque). */
+  if (chdir(LM_APP_BASE)) trace("chdir fallo");
+#ifdef LM_NATIVE
+  hui_release_splash();               /* SDL oculta el splash al abrir el vídeo */
+  native_agent();
+  native_mirror();
+#endif
+  if (!flag_on(LM_DIR "/direct_init")) {           /* 0.18: apertura directa activada de serie */
     flag_set(DIRECT_PATH, 1);
-    flag_set(AURORA_DIR "/direct_init", 1);
+    flag_set(LM_DIR "/direct_init", 1);
   }
   SDL_Window *win;
   SDL_Renderer *screen, *ren;
@@ -479,17 +673,37 @@ int main(int argc, char **argv) {
   int running = 1;
   Uint32 last, status_until = 0, info_at = 0;
 
+  /* por partes, con traza: en la app LMNT00001 se caía dentro de SDL_Init */
+  {
+    static const struct { Uint32 f; const char *n; } sub[] = {
+      { SDL_INIT_EVENTS, "events" }, { SDL_INIT_VIDEO, "video" },
+      { SDL_INIT_GAMECONTROLLER, "gamecontroller" }, { SDL_INIT_AUDIO, "audio" } };
+    char t[64];
+    /* qué parte de SDL_InitSubSystem(EVENTS) cae en la app LMNT00001 */
+    for (unsigned i = 0; i < sizeof(sub) / sizeof(sub[0]); i++) {
+      snprintf(t, sizeof(t), "SDL %s...", sub[i].n); trace(t);
+      if (SDL_InitSubSystem(sub[i].f)) { snprintf(t, sizeof(t), "SDL %s fallo: %.30s", sub[i].n, SDL_GetError()); trace(t); }
+    }
+  }
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS | SDL_INIT_AUDIO)) {
     fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+    trace("SDL_Init fallo");
     return 1;
   }
+  trace("SDL_Init ok");
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   TTF_Init();
 
-  win = SDL_CreateWindow("Aurora", 0, 0, 1920, 1080, SDL_WINDOW_FULLSCREEN);
+  win = SDL_CreateWindow("LauncherMount", 0, 0, 1920, 1080, SDL_WINDOW_FULLSCREEN);
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+#ifdef LM_NATIVE
+  /* en la app no hay OpenGL (osmesa se carga con dlopen): solo el renderer por software */
+  screen = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+#else
   screen = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);
   if (!screen) screen = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+#endif
+  trace(!win ? "ventana fallo" : !screen ? "renderer fallo" : "ventana+renderer ok");
   canvas = SDL_CreateRGBSurfaceWithFormat(0, UI_W, UI_H, 32, SDL_PIXELFORMAT_ARGB8888);
   ren = canvas ? SDL_CreateSoftwareRenderer(canvas) : NULL;
   frame = screen ? SDL_CreateTexture(screen, SDL_PIXELFORMAT_ARGB8888,
@@ -498,42 +712,87 @@ int main(int argc, char **argv) {
     fprintf(stderr, "ventana/renderer: %s\n", SDL_GetError());
     return 1;
   }
+  trace("lienzo ok");
   SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
   /* la imagen final se copia tal cual: sin mezclar su canal alfa con lo que
    * haya en pantalla (en la PS5 se mezclaba con blanco y todo se aclaraba) */
   SDL_SetTextureBlendMode(frame, SDL_BLENDMODE_NONE);
   SDL_SetRenderDrawColor(screen, 0, 0, 0, 255);
 
+  int shown = 0;
+  {
+    SDL_Surface *last_shot = SDL_LoadBMP(LAST_FRAME);
+    if (last_shot && last_shot->w == UI_W && last_shot->h == UI_H &&
+        SDL_BlitSurface(last_shot, NULL, canvas, NULL) == 0) {
+      SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
+      tv_effect(screen, frame, 0);                     /* encendido de televisor */
+      SDL_RenderClear(screen);
+      SDL_RenderCopy(screen, frame, NULL, NULL);
+      SDL_RenderPresent(screen);
+      shown = 1;
+    }
+    if (last_shot) SDL_FreeSurface(last_shot);
+  }
+
+  trace(shown ? "ultima imagen mostrada" : "sin ultima imagen");
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     if (SDL_IsGameController(i)) SDL_GameControllerOpen(i);
+  trace("mandos ok");
 
   load_settings();
+  trace("ajustes ok");
   scan_user_fonts();
+  trace("fuentes del usuario ok");
   load_theme(&theme, &fonts);
+  trace("tema ok");
   bg_scan();
-  if (sound_init()) fprintf(stderr, "aurora: sin audio: %s\n", SDL_GetError());
+  trace("fondos ok");
+  if (sound_init()) fprintf(stderr, "launchermount: sin audio: %s\n", SDL_GetError());
+  trace("sonido ok");
   apply_media(ren);
+  trace("media ok");
 
-  ui_draw_loading(ren, &theme, &fonts, "Cargando biblioteca...");
-  SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
-  SDL_RenderCopy(screen, frame, NULL, NULL);
-  SDL_RenderPresent(screen);
+  if (!shown) {                                  /* sin imagen guardada: pantalla de carga */
+    ui_draw_loading(ren, &theme, &fonts, "Cargando biblioteca...");
+    SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
+    SDL_RenderCopy(screen, frame, NULL, NULL);
+    SDL_RenderPresent(screen);
+  }
 
   memset(&view, 0, sizeof(view));
   memset(&anim, 0, sizeof(anim));
+  trace("biblioteca...");
   scan(ren, &theme);
+  trace("biblioteca ok");
+  trace_heap("tras la biblioteca");
   view.tab = CAT_GAME;
   build_view(&view);
+  { char m[64]; snprintf(m, sizeof m, "vista ok (%d en la pestana, %d juegos)", view.count, game_count); trace(m); }
   fill_options(&view);
+  trace("opciones ok");
   read_system_info(&view);
+  trace("info del sistema ok");
   ui_anim_init(&anim, view.sel);
   last = SDL_GetTicks();
+  unsigned long frames = 0;
+#ifdef LM_NATIVE
+  {                                         /* 0.63: pruebas sueltas antes del primer dibujo */
+    time_t now = time(NULL);
+    trace("prueba: localtime...");
+    struct tm *lt = localtime(&now);
+    trace(lt ? "prueba: localtime ok" : "prueba: localtime NULL");
+    trace("prueba: texto...");
+    SDL_Surface *ts = TTF_RenderUTF8_Blended(fonts.body, "Prueba", theme.text);
+    trace(ts ? "prueba: texto ok" : "prueba: texto NULL");
+    if (ts) SDL_FreeSurface(ts);
+  }
+#endif
 
   while (running) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       int btn = -1;
-      if (e.type == SDL_QUIT) running = 0;
+      if (e.type == SDL_QUIT) { trace("evento SDL_QUIT"); running = 0; }
       else if (e.type == SDL_CONTROLLERDEVICEADDED) SDL_GameControllerOpen(e.cdevice.which);
       else if (e.type == SDL_CONTROLLERBUTTONDOWN) btn = e.cbutton.button;
       else if (e.type == SDL_KEYDOWN) {
@@ -700,12 +959,12 @@ int main(int argc, char **argv) {
             case OPT_SORT:   settings.sort = !settings.sort; build_view(&view); break;
             case OPT_AUTOSTART:
               autostart_set(!autostart_on());
-              view.status = autostart_on() ? "Aurora se abrirá al arrancar" : "Inicio automático desactivado";
+              view.status = autostart_on() ? "LauncherMount se abrirá al arrancar" : "Inicio automático desactivado";
               status_until = SDL_GetTicks() + 2500;
               break;
             case OPT_DIRECT:
               flag_set(DIRECT_PATH, !flag_on(DIRECT_PATH));
-              view.status = flag_on(DIRECT_PATH) ? "Homebrew Launcher abrirá Aurora directamente"
+              view.status = flag_on(DIRECT_PATH) ? "Homebrew Launcher abrirá LauncherMount directamente"
                                                  : "Homebrew Launcher mostrará la lista";
               status_until = SDL_GetTicks() + 3000;
               break;
@@ -781,7 +1040,7 @@ int main(int argc, char **argv) {
             ui_anim_init(&anim, view.sel);
             break;
           }
-          view.status = "Para salir de Aurora, mantén L2 + R2";  /* ○ ya no sale: se pulsa sin querer */
+          view.status = "Para salir de LauncherMount, mantén L2 + R2";  /* ○ ya no sale: se pulsa sin querer */
           status_until = SDL_GetTicks() + 2500;
           break;
         case SDL_CONTROLLER_BUTTON_A:
@@ -802,9 +1061,22 @@ int main(int argc, char **argv) {
               SDL_PushEvent(&ev);
               break;
             }
-            const char *id = strcmp(g->title_id, HOME_ID) ? g->title_id : "EXIT";
-            if (launch_request(id) == 0) running = 0;
-            else { view.status = "No se pudo escribir en /data/aurora"; status_until = SDL_GetTicks() + 3000; }
+            char req[300];
+            if (!strcmp(g->title_id, HOME_ID)) snprintf(req, sizeof(req), "EXIT");
+            else if (g->uri[0]) snprintf(req, sizeof(req), "URL %s", g->uri);   /* app web */
+            else snprintf(req, sizeof(req), "%s", g->title_id);
+            if (g->uri[0]) {                          /* app web: el navegador se abre encima */
+              if (launch_request(req)) { view.status = "No se pudo escribir en /data/launchermount"; status_until = SDL_GetTicks() + 3000; }
+              break;
+            }
+            if (strcmp(req, "EXIT")) {                /* para volver sin ver el menú de la PS5 */
+              mkdir(LM_DIR "/cache", 0755);
+              SDL_SaveBMP(canvas, LAST_FRAME);
+              SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
+              tv_effect(screen, frame, 1);            /* apagado de televisor */
+            }
+            if (launch_request(req) == 0) running = 0;
+            else { view.status = "No se pudo escribir en /data/launchermount"; status_until = SDL_GetTicks() + 3000; }
           }
           break;
       }
@@ -823,16 +1095,27 @@ int main(int argc, char **argv) {
     }
     if (now - info_at > 10000) { read_system_info(&view); info_at = now; }
 
+#define T1(m) do { if (frames < 2) trace(m); } while (0)
+    T1("bucle: eventos ok");
     ui_anim_update(&anim, view.sel, dt);
+    T1("bucle: animacion ok");
     library_bg_update(ren, view.count ? view.items[anim.shown < view.count ? anim.shown : view.sel] : NULL, dt);
+    T1("bucle: fondo ok");
     sound_update();
+    T1("bucle: sonido ok");
     ui_draw(ren, &theme, &fonts, &view, &anim);
+    T1("bucle: dibujo ok");
 
     SDL_UpdateTexture(frame, NULL, canvas->pixels, canvas->pitch);
     SDL_RenderClear(screen);
     SDL_RenderCopy(screen, frame, NULL, NULL);
     SDL_RenderPresent(screen);
+    T1("bucle: pantalla ok");
+    if (frames < 1) trace_heap("primera imagen");
+    if (++frames % 300 == 0) { char m[64]; snprintf(m, sizeof m, "bucle: %lu imagenes", frames); trace(m); }
   }
+  trace("bucle: fin (salida normal)");
+#undef T1
 
   bg_shutdown();
   sound_shutdown();
