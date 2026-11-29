@@ -4,7 +4,7 @@ Launcher alternativo para PS5 con jailbreak: muestra tus juegos, apps y homebrew
 
 Desde la **0.63** LauncherMount es una **app nativa** (LMNT00002) dentro de su propio `.ffpkg`: no necesita websrv ni el navegador, y no crea el "Homebrew Launcher" en el inicio.
 
-Probado en una PS5 con firmware **12.60**.
+Probado en una PS5 con firmware **13.60**.
 
 ![El icono de LauncherMount en el inicio de la PS5](docs/inicio.jpg)
 
@@ -95,4 +95,4 @@ GPL-3.0. `agent/pt.c` y `agent/elfldr.c` proceden de [websrv](https://github.com
 
 ---
 
-**English:** LauncherMount is a launcher for jailbroken PS5 consoles (tested on 12.60) with five layouts. Since 0.63 it is a native app (LMNT00002) in its own `.ffpkg`: no websrv, no browser, no "Homebrew Launcher". Copy `LauncherMount-x.xx.ffpkg` to `/data/homebrew/`, reload kraken-mount (or ShadowMount+) and open the LauncherMount icon. Games launch without the PS5 menu and return to LauncherMount when closed. For autostart after the jailbreak, add `lm-agent.elf` last to Payload Manager's autoload and turn on Options → "Abrir al arrancar".
+**English:** LauncherMount is a launcher for jailbroken PS5 consoles (tested on 13.60) with five layouts. Since 0.63 it is a native app (LMNT00002) in its own `.ffpkg`: no websrv, no browser, no "Homebrew Launcher". Copy `LauncherMount-x.xx.ffpkg` to `/data/homebrew/`, reload kraken-mount (or ShadowMount+) and open the LauncherMount icon. Games launch without the PS5 menu and return to LauncherMount when closed. For autostart after the jailbreak, add `lm-agent.elf` last to Payload Manager's autoload and turn on Options → "Abrir al arrancar".
