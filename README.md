@@ -8,7 +8,16 @@ Probado en una PS5 con firmware **13.60**.
 
 ![El icono de LauncherMount en el inicio de la PS5](docs/inicio.jpg)
 
-![Órbita](docs/orbita.png)
+## Capturas
+
+| | |
+|---|---|
+| ![Órbita](docs/orbita.jpg) | ![Sistema solar](docs/sistema-solar.jpg) |
+| **Órbita** | **Sistema solar** |
+| ![Editorial](docs/editorial.jpg) | ![Constelación](docs/constelacion.jpg) |
+| **Editorial** | **Constelación** |
+| ![Clásico](docs/clasico.jpg) | ![Opciones](docs/opciones.jpg) |
+| **Clásico** | **Opciones** |
 
 ## Qué hace
 
