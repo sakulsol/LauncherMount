@@ -50,9 +50,15 @@ static int    game_count;
 static game_t *items[LIB_MAX];
 
 /* Ajustes que se cambian desde el menú de Opciones */
+/* 0.68: 16 acentos (los 4 primeros, como antes, para no cambiar ajustes guardados) */
 static const SDL_Color ACCENTS[] = { {0xFF,0xB4,0x5C,0xFF}, {0x8F,0xD3,0xFF,0xFF},
-                                     {0xC6,0xA8,0xFF,0xFF}, {0xF2,0xF2,0xF2,0xFF} };
-static const char *ACCENT_NAMES[] = { "Ámbar", "Cian", "Lila", "Blanco" };
+                                     {0xC6,0xA8,0xFF,0xFF}, {0xF2,0xF2,0xF2,0xFF},
+                                     {0xFF,0x6B,0x6B,0xFF}, {0xFF,0x8A,0x65,0xFF}, {0xFF,0x9F,0x43,0xFF}, {0xFF,0xD5,0x4F,0xFF},
+                                     {0xC6,0xE8,0x6B,0xFF}, {0x5E,0xDC,0x8A,0xFF}, {0x7F,0xE7,0xC4,0xFF}, {0x4D,0xD0,0xE1,0xFF},
+                                     {0x5B,0x9B,0xFF,0xFF}, {0x8C,0x9E,0xFF,0xFF}, {0xFF,0x8A,0xC8,0xFF}, {0xE5,0x7B,0xFF,0xFF} };
+static const char *ACCENT_NAMES[] = { "Ámbar", "Cian", "Lila", "Blanco", "Rojo", "Coral", "Naranja", "Oro",
+                                      "Lima", "Verde", "Menta", "Turquesa", "Azul", "Índigo", "Rosa", "Magenta" };
+#define ACCENTS_N (int)(sizeof(ACCENTS) / sizeof(ACCENTS[0]))
 static const int   ART_LEVELS[]   = { 40, 90, 0 };
 static const char *ART_NAMES[]    = { "Tenue", "Visible", "No" };
 static const char *BG_MODE_NAMES[] = { "Arte del juego", "Animado", "Imagen propia", "Vídeo/GIF propio" };
@@ -75,11 +81,17 @@ static char user_fonts[32][96];
 static int  n_user_fonts;
 static const float FONT_SCALES[] = { 0.88f, 1.0f, 1.15f };
 static const char *FONT_SIZE_NAMES[] = { "Pequeño", "Normal", "Grande" };
+/* 0.68: 12 colores + "igual que el acento" (sigue en el 6 para no cambiar ajustes guardados) */
 static const SDL_Color TEXT_COLORS[] = { {0xF4,0xEF,0xE6,0xFF}, {0xFF,0xFF,0xFF,0xFF}, {0xFF,0xC9,0x7A,0xFF},
-                                         {0x9F,0xDD,0xFF,0xFF}, {0xD5,0xC2,0xFF,0xFF}, {0xA8,0xF0,0xD2,0xFF} };
+                                         {0x9F,0xDD,0xFF,0xFF}, {0xD5,0xC2,0xFF,0xFF}, {0xA8,0xF0,0xD2,0xFF},
+                                         {0,0,0,0xFF},
+                                         {0xD6,0xD6,0xD6,0xFF}, {0xFF,0xE0,0x8A,0xFF}, {0xFF,0xC9,0xB0,0xFF},
+                                         {0xFF,0xC2,0xDE,0xFF}, {0xB3,0xCC,0xFF,0xFF}, {0xDD,0xF2,0xA8,0xFF} };
 static const char *TEXT_COLOR_NAMES[] = { "Blanco cálido", "Blanco puro", "Ámbar", "Cian", "Lila", "Verde menta",
-                                          "Igual que el acento" };
-#define TEXT_COLORS_N 7
+                                          "Igual que el acento", "Gris claro", "Oro", "Melocotón", "Rosa",
+                                          "Azul cielo", "Lima" };
+#define TEXT_COLORS_N 13
+#define TEXT_SAME_AS_ACCENT 6
 
 static void scan_user_fonts(void) {
   DIR *d = opendir(USER_FONTS);
@@ -96,12 +108,19 @@ static void scan_user_fonts(void) {
 
 static int font_count(void) { return FONT_PRESETS_N + n_user_fonts; }
 static const char *SORT_NAMES[]   = { "Nombre (A-Z)", "Favoritos primero" };
-static const int   GLASS_TINTS[]  = { 0, 40, 90 };
-static const int   GLASS_BLUR[]   = { 0, 1, 1 };
-static const char *GLASS_NAMES[]  = { "Líquido", "Medio", "Esmerilado" };
+/* 0.69: 3 cristales + 6 texturas (estilo 3..8, ver glass() en ui.c) */
+static const int   GLASS_TINTS[]  = { 0, 40, 90, 0, 0, 0, 0, 30, 0 };
+static const int   GLASS_BLUR[]   = { 0, 1, 1, 1, 1, 1, 1, 1, 1 };
+static const char *GLASS_NAMES[]  = { "Líquido", "Medio", "Esmerilado", "Sólido", "Carbono",
+                                      "Metal cepillado", "Neón", "Holográfico", "Retro CRT" };
+#define GLASS_N 9
 static const char *CASE_NAMES[]   = { "Automático", "Azul", "Negro" };
-static const char *LAYOUT_NAMES[] = { "Órbita", "Editorial", "Constelación", "Sistema solar", "Clásico" };
-#define LAYOUT_N      5
+static const char *LAYOUT_NAMES[] = { "Órbita", "Editorial", "Constelación", "Sistema solar", "Clásico",
+                                      "Rueda", "Revelado", "Clásico vertical" };
+#define LAYOUT_N      8
+#define LAYOUT_WHEEL  5
+#define LAYOUT_VCLASSIC 7
+#define VERTICAL_NAV(l) ((l) == LAYOUT_WHEEL || (l) == LAYOUT_VCLASSIC)
 #define LAYOUT_CLASSIC 4
 static const char *FOLDER_PRESETS[] = { "Acción", "Aventura", "Carreras", "Deportes", "Shooters", "Lucha",
                                         "Rol", "Terror", "Plataformas", "Familiar", "Retro", "Multijugador",
@@ -111,9 +130,9 @@ static const char *FOLDER_PRESETS[] = { "Acción", "Aventura", "Carreras", "Depo
 static game_t folder_items[32];
 
 static struct { int accent, art, sort, glass, cases, layout, bgmode, bgwhich, sfx, sfxvol, music, musicvol,
-                font, fontsize, textcolor; } settings = { .sfxvol = 6, .musicvol = 4, .fontsize = 1 };
+                font, fontsize, textcolor, hidetabs, hidepad, hidebtns; } settings = { .sfxvol = 6, .musicvol = 4, .fontsize = 1 };
 
-enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_FONT, OPT_FONTSIZE, OPT_TEXTCOLOR, OPT_BGMODE, OPT_BGWHICH, OPT_ART, OPT_GLASS, OPT_CASE, OPT_SORT,
+enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_FONT, OPT_FONTSIZE, OPT_TEXTCOLOR, OPT_BGMODE, OPT_BGWHICH, OPT_ART, OPT_GLASS, OPT_CASE, OPT_TABS, OPT_PAD, OPT_BTNS, OPT_SORT,
        OPT_SFX, OPT_SFXVOL, OPT_MUSIC, OPT_MUSICVOL, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
 
 #define AUTOSTART_PATH LM_DIR "/autostart"
@@ -163,12 +182,15 @@ static void load_settings(void) {
     sscanf(line, "font=%d", &settings.font);
     sscanf(line, "fontsize=%d", &settings.fontsize);
     sscanf(line, "textcolor=%d", &settings.textcolor);
+    sscanf(line, "hidetabs=%d", &settings.hidetabs);
+    sscanf(line, "hidepad=%d", &settings.hidepad);
+    sscanf(line, "hidebtns=%d", &settings.hidebtns);
   }
   fclose(f);
-  if (settings.accent < 0 || settings.accent > 3) settings.accent = 0;
+  if (settings.accent < 0 || settings.accent >= ACCENTS_N) settings.accent = 0;
   if (settings.art < 0 || settings.art > 2) settings.art = 0;
   if (settings.sort < 0 || settings.sort > 1) settings.sort = 0;
-  if (settings.glass < 0 || settings.glass > 2) settings.glass = 0;
+  if (settings.glass < 0 || settings.glass >= GLASS_N) settings.glass = 0;
   if (settings.cases < 0 || settings.cases > 2) settings.cases = 0;
   if (settings.layout < 0 || settings.layout >= LAYOUT_N) settings.layout = 0;
   if (settings.bgmode < 0 || settings.bgmode >= BG_MODES) settings.bgmode = 0;
@@ -190,6 +212,7 @@ static void save_settings(void) {
   fprintf(f, "bgmode=%d\nbgwhich=%d\nsfx=%d\nsfxvol=%d\nmusic=%d\nmusicvol=%d\n", settings.bgmode,
           settings.bgwhich, settings.sfx, settings.sfxvol, settings.music, settings.musicvol);
   fprintf(f, "font=%d\nfontsize=%d\ntextcolor=%d\n", settings.font, settings.fontsize, settings.textcolor);
+  fprintf(f, "hidetabs=%d\nhidepad=%d\nhidebtns=%d\n", settings.hidetabs, settings.hidepad, settings.hidebtns);
   fclose(f);
 }
 
@@ -197,6 +220,7 @@ static void apply_settings(theme_t *t) {
   t->accent = ACCENTS[settings.accent];
   t->art_alpha = ART_LEVELS[settings.art];
   t->glass_tint = GLASS_TINTS[settings.glass];
+  t->glass_style = settings.glass;
   t->glass_blur = GLASS_BLUR[settings.glass];
   t->case_mode = settings.cases;
   t->layout = settings.layout;
@@ -217,7 +241,7 @@ static void apply_settings(theme_t *t) {
   }
   t->font_scale = FONT_SCALES[settings.fontsize];
   /* color del texto; el secundario es el mismo, más apagado */
-  SDL_Color c = settings.textcolor == TEXT_COLORS_N - 1 ? t->accent : TEXT_COLORS[settings.textcolor];
+  SDL_Color c = settings.textcolor == TEXT_SAME_AS_ACCENT ? t->accent : TEXT_COLORS[settings.textcolor];
   if (settings.textcolor) {
     t->text = c;
     t->text_dim = (SDL_Color){ (Uint8)(c.r * 0.62f), (Uint8)(c.g * 0.62f), (Uint8)(c.b * 0.62f), 255 };
@@ -367,7 +391,7 @@ static int folder_names(const char *out[], int max) {
  * carpeta abierta, solo su contenido. */
 static void build_view(view_t *v) {
   static game_t *tmp[LIB_MAX];
-  int n = 0, classic = settings.layout == LAYOUT_CLASSIC && v->tab != CAT_SYSTEM;
+  int n = 0, classic = (settings.layout == LAYOUT_CLASSIC || settings.layout == LAYOUT_VCLASSIC) && v->tab != CAT_SYSTEM;
   memset(v->tab_counts, 0, sizeof(v->tab_counts));
   v->items = items;
   v->count = 0;
@@ -439,7 +463,7 @@ static void fill_move(view_t *v) {
 static void fill_options(view_t *v) {
   static const char *labels[OPT_N] = { "Diseño", "Mover a carpeta", "Color de acento",
                                        "Tipo de letra", "Tamaño del texto", "Color del texto", "Fondo", "Cuál",
-                                       "Arte del juego", "Cristal", "Estuche", "Ordenar por",
+                                       "Arte del juego", "Cristal", "Estuche", "Pestañas", "Guía del mando", "Botones", "Ordenar por",
                                        "Sonidos", "Volumen efectos", "Música", "Volumen música",
                                        "Abrir al arrancar", "Apertura directa",
                                        "Volver a escanear", "Recargar tema", "Inicio de PS5" };
@@ -470,6 +494,9 @@ static void fill_options(view_t *v) {
   snprintf(v->opts[OPT_SORT].value, 48, "‹ %s ›", SORT_NAMES[settings.sort]);
   snprintf(v->opts[OPT_GLASS].value, 48, "‹ %s ›", GLASS_NAMES[settings.glass]);
   snprintf(v->opts[OPT_CASE].value, 48, "‹ %s ›", CASE_NAMES[settings.cases]);
+  snprintf(v->opts[OPT_TABS].value, 48, "‹ %s ›", settings.hidetabs ? "Ocultas" : "Visibles");
+  snprintf(v->opts[OPT_PAD].value, 48, "‹ %s ›", settings.hidepad ? "Oculta" : "Visible");
+  snprintf(v->opts[OPT_BTNS].value, 48, "‹ %s ›", settings.hidebtns ? "Ocultos" : "Visibles");
   snprintf(v->opts[OPT_AUTOSTART].value, 48, "‹ %s ›", autostart_on() ? "Sí" : "No");
   snprintf(v->opts[OPT_DIRECT].value, 48, "‹ %s ›", flag_on(DIRECT_PATH) ? "Sí" : "No");
   snprintf(v->opts[OPT_RESCAN].value, 48, "%d títulos", game_count - 2);
@@ -593,7 +620,7 @@ static void native_agent(void) {
     FILE *pf = fopen(LM_DIR "/agent.proto", "r");
     int proto = 0;
     if (pf) { if (fscanf(pf, "%d", &proto) != 1) proto = 0; fclose(pf); }
-    if (proto >= 7) return;
+    if (proto >= 9) return;
   }
   trace(port_up(9095) ? "agente: version antigua, se carga el nuevo" : "agente: no responde, se carga");
   if ((fd = open(LM_APP_BASE "/assets/lm-agent.elf", O_RDONLY)) < 0) { trace("agente: falta lm-agent.elf"); return; }
@@ -732,6 +759,14 @@ static int real_main(int argc, char **argv) {
       shown = 1;
     }
     if (last_shot) SDL_FreeSurface(last_shot);
+    /* 0.80: se usa una sola vez (al volver de un juego). En la app remove() no
+     * borra en /data, así que además se deja el fichero vacío: ya no se carga. */
+    if (shown) {
+      int rm = remove(LAST_FRAME);
+      FILE *z = fopen(LAST_FRAME, "wb");
+      if (z) fclose(z);
+      trace(rm == 0 ? "ultima imagen: borrada" : z ? "ultima imagen: vaciada" : "ultima imagen: NO se pudo borrar ni vaciar");
+    }
   }
 
   trace(shown ? "ultima imagen mostrada" : "sin ultima imagen");
@@ -923,7 +958,7 @@ static int real_main(int argc, char **argv) {
                 continue;
               }
               break;
-            case OPT_ACCENT: settings.accent = (settings.accent + change + 4) % 4; break;
+            case OPT_ACCENT: settings.accent = (settings.accent + change + ACCENTS_N) % ACCENTS_N; break;
             case OPT_ART:    settings.art = (settings.art + change + 3) % 3; break;
             case OPT_BGMODE:
               settings.bgmode = (settings.bgmode + change + BG_MODES) % BG_MODES;
@@ -954,7 +989,10 @@ static int real_main(int argc, char **argv) {
             case OPT_MUSIC:  settings.music = !settings.music; break;
             case OPT_MUSICVOL: settings.musicvol += change; if (settings.musicvol < 0) settings.musicvol = 0;
                                if (settings.musicvol > 10) settings.musicvol = 10; break;
-            case OPT_GLASS:  settings.glass = (settings.glass + change + 3) % 3; break;
+            case OPT_GLASS:  settings.glass = (settings.glass + change + GLASS_N) % GLASS_N; break;
+            case OPT_TABS:   settings.hidetabs = !settings.hidetabs; break;
+            case OPT_PAD:    settings.hidepad = !settings.hidepad; break;
+            case OPT_BTNS:   settings.hidebtns = !settings.hidebtns; break;
             case OPT_CASE:   settings.cases = (settings.cases + change + 3) % 3; break;
             case OPT_SORT:   settings.sort = !settings.sort; build_view(&view); break;
             case OPT_AUTOSTART:
@@ -999,9 +1037,16 @@ static int real_main(int argc, char **argv) {
       switch (btn) {                                      /* ---- órbita ---- */
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  if (view.sel > 0) view.sel--; break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (view.sel < view.count - 1) view.sel++; break;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP:    /* 0.70: la Rueda gira con ↑↓ */
+          if (VERTICAL_NAV(settings.layout) && view.sel > 0) view.sel--;
+          break;
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+          if (VERTICAL_NAV(settings.layout) && view.sel < view.count - 1) view.sel++;
+          break;
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
           view.tab = (view.tab + (btn == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER ? 1 : CAT_COUNT - 1)) % CAT_COUNT;
+          view.tabs_flash = SDL_GetTicks() + 2000;   /* con las pestañas ocultas, se ven 2 s */
           view.sel = 0;
           view.folder[0] = 0;
           build_view(&view);
@@ -1103,6 +1148,9 @@ static int real_main(int argc, char **argv) {
     T1("bucle: fondo ok");
     sound_update();
     T1("bucle: sonido ok");
+    view.hide_tabs = settings.hidetabs;
+    view.hide_pad = settings.hidepad;
+    view.hide_btns = settings.hidebtns;
     ui_draw(ren, &theme, &fonts, &view, &anim);
     T1("bucle: dibujo ok");
 

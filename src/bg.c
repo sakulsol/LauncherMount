@@ -90,8 +90,10 @@ void bg_scan(void) {
     if (e->d_name[0] == '.') continue;
     if (has_ext(e->d_name, IMG_EXT) && n_images < MAX_FILES)
       snprintf(images[n_images++], 128, "%s", e->d_name);
+#ifndef LM_NO_VIDEO                 /* sin FFmpeg (app nativa) no se listan vídeos ni GIF */
     else if (has_ext(e->d_name, MOV_EXT) && n_motions < MAX_FILES)
       snprintf(motions[n_motions++], 128, "%s", e->d_name);
+#endif
   }
   closedir(d);
   qsort(images, n_images, 128, cmp_names);

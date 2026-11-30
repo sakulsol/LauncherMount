@@ -11,6 +11,7 @@ typedef struct {
   int art_alpha;         /* opacidad del arte del juego de fondo (0 = sin arte) */
   int case_mode;         /* estuche: 0 automático, 1 azul, 2 negro */
   int glass_blur;        /* 1 = fondo desenfocado detrás del cristal, 0 = transparente */
+  int glass_style;       /* 0.69: 0-2 cristal, 3 sólido, 4 carbono, 5 metal, 6 neón, 7 holográfico, 8 CRT */
   int glass_tint;        /* oscurecido de las ventanas de cristal (0 = transparente, 255 = opaco) */
   int orbit_count;       /* juegos visibles en la órbita */
   int planet_min;        /* tamaño del juego más lejano */

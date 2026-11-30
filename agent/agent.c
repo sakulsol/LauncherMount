@@ -810,6 +810,28 @@ static void mirror_prune(const char *kind, const char *seen) {
   closedir(d);
 }
 
+/* 0.68: la app no puede listar carpetas de /data: el agente escribe la lista de
+ * las carpetas de personalización en MIRROR/ls/<ruta con '/' -> '_'>.txt */
+static void mirror_ls(const char *dir) {
+  char out[300], tmp[310], *o;
+  DIR *d;
+  struct dirent *e;
+  FILE *f;
+  mkdirs_m(dir);
+  mkdirs_m(MIRROR "/ls");
+  o = out + snprintf(out, sizeof(out), MIRROR "/ls/");
+  for (const char *p = dir; *p && o < out + sizeof(out) - 8; p++) *o++ = *p == '/' ? '_' : *p;
+  snprintf(o, out + sizeof(out) - o, ".txt");
+  snprintf(tmp, sizeof(tmp), "%s.tmp", out);
+  if (!(d = opendir(dir))) return;
+  if ((f = fopen(tmp, "w"))) {
+    while ((e = readdir(d))) if (e->d_name[0] != '.') fprintf(f, "%s\n", e->d_name);
+    fclose(f);
+    rename(tmp, out);
+  }
+  closedir(d);
+}
+
 static void mirror_stamp(int phase) {
   FILE *f = fopen(MIRROR "/.stamp.tmp", "w");
   if (f) { fprintf(f, "%ld %d\n", (long)time(NULL), phase); fclose(f); rename(MIRROR "/.stamp.tmp", MIRROR "/.stamp"); }
@@ -835,6 +857,11 @@ static void *mirror_thread(void *arg) {
     FILE *f = fopen(MIRROR "/list.tmp", "w");
     if (f) { fprintf(f, "%s\n%s\n", seen_m, seen_a); fclose(f); rename(MIRROR "/list.tmp", MIRROR "/list.txt"); }
   }
+  mirror_ls("/data/launchermount/wallpapers");
+  mirror_ls("/data/launchermount/music");
+  mirror_ls("/data/launchermount/fonts");
+  mirror_ls("/data/launchermount/sounds");
+  mirror_ls("/data/launchermount/info");                /* 0.72: info de los juegos (crea la carpeta) */
   mirror_stamp(1);
   mirror_pass("/user/appmeta", "appmeta", "", 1, NULL, 0);
   mirror_pass("/user/app", "app", "/sce_sys", 1, NULL, 0);
@@ -909,7 +936,7 @@ int main(void) {
   mirror_start();                               /* 0.60: biblioteca para la app nativa */
   {                                             /* 0.63: qué sabe hacer este agente (la app lo mira) */
     FILE *pf = fopen("/data/launchermount/agent.proto", "w");
-    if (pf) { fputs("7\n", pf); fclose(pf); }
+    if (pf) { fputs("9\n", pf); fclose(pf); }
   }
   notify("LauncherMount Agent activo");
   autostart();

@@ -79,6 +79,8 @@ static SDL_Texture *g_blur;      /* arte desenfocado del juego visible, o NULL *
 static int g_art_alpha;          /* opacidad del arte en el fondo (tema) */
 static int g_glass_blur = 0;     /* desenfocar el fondo detrás del cristal */
 static int g_glass_tint = 0;    /* oscurecido del cristal (theme glass_tint) */
+static int g_glass_style = 0;   /* 0.69: 0-2 cristal, 3 sólido, 4 carbono, 5 metal, 6 neón, 7 holo, 8 CRT */
+static SDL_Texture *g_pat[9];   /* trama de cada textura, a pantalla completa (se crea una vez) */
 
 static int rrect_inset(int dy, int h, int rad) {
   float d = -1;
@@ -184,8 +186,123 @@ static void liquid(SDL_Renderer *r, int x, int y, int w, int h, int rad, float s
   free(src); free(dst);
 }
 
+/* 0.69: trama de las texturas (blanco con alfa, o color en la holográfica) */
+static SDL_Texture *pattern(SDL_Renderer *r, int style) {
+  if (g_pat[style]) return g_pat[style];
+  Uint32 *px = malloc((size_t)UI_W * UI_H * 4);
+  if (!px) return NULL;
+  unsigned seed = 12345;
+  for (int y = 0; y < UI_H; y++) {
+    int row_a = 0;
+    if (style == 5) { seed = seed * 1103515245u + 12345u; row_a = 6 + (int)((seed >> 16) % 16); }
+    for (int x = 0; x < UI_W; x++) {
+      Uint32 a = 0, rgb = 0xFFFFFF;
+      switch (style) {
+        case 4: {                                   /* carbono: tejido 2x2 en diagonal */
+          int cx = (x + y) / 4, cy = (x - y + 4096) / 4;
+          int on = ((cx / 2) + (cy / 2)) & 1;
+          a = on ? 22 : 6;
+          if (((x + y) & 3) == 0) a += 8;
+          break;
+        }
+        case 5: {                                   /* metal: vetas horizontales */
+          seed = seed * 1103515245u + 12345u;
+          a = (Uint32)(row_a + (int)((seed >> 16) % 6));
+          break;
+        }
+        case 7: {                                   /* holográfico: arcoíris pastel en diagonal */
+          float hh = (x * 0.55f + y * 0.9f) / 900.0f * 6.0f;
+          hh -= 6.0f * (int)(hh / 6.0f);
+          float f = hh - (int)hh, q = 1 - f;
+          float cr, cg, cb;
+          switch ((int)hh) {
+            case 0: cr = 1; cg = f; cb = 0; break;
+            case 1: cr = q; cg = 1; cb = 0; break;
+            case 2: cr = 0; cg = 1; cb = f; break;
+            case 3: cr = 0; cg = q; cb = 1; break;
+            case 4: cr = f; cg = 0; cb = 1; break;
+            default: cr = 1; cg = 0; cb = q; break;
+          }
+          rgb = ((Uint32)(160 + 95 * cr) << 16) | ((Uint32)(160 + 95 * cg) << 8) | (Uint32)(160 + 95 * cb);
+          a = 46;
+          break;
+        }
+        case 8:                                     /* CRT: una línea de cada 4 */
+          a = (y & 3) == 0 ? 26 : ((y & 3) == 1 ? 8 : 0);
+          break;
+      }
+      px[(size_t)y * UI_W + x] = (a << 24) | rgb;
+    }
+  }
+  g_pat[style] = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, UI_W, UI_H);
+  if (g_pat[style]) {
+    SDL_UpdateTexture(g_pat[style], NULL, px, UI_W * 4);
+    SDL_SetTextureBlendMode(g_pat[style], SDL_BLENDMODE_BLEND);
+  }
+  free(px);
+  return g_pat[style];
+}
+
+static void copy_rows(SDL_Renderer *r, SDL_Texture *tex, int x, int y, int w, int h, int rad) {
+  for (int dy = 0; dy < h; dy++) {
+    int in = rrect_inset(dy, h, rad);
+    SDL_Rect row = { x + in, y + dy, w - 2 * in, 1 };
+    if (row.y < 0 || row.y >= UI_H || row.w <= 0) continue;
+    SDL_RenderCopy(r, tex, &row, &row);
+  }
+}
+
+static SDL_Color mixc(SDL_Color a, SDL_Color b, int t) {   /* t/255 de b sobre a */
+  return (SDL_Color){ (Uint8)(a.r + (b.r - a.r) * t / 255), (Uint8)(a.g + (b.g - a.g) * t / 255),
+                      (Uint8)(a.b + (b.b - a.b) * t / 255), 255 };
+}
+
+static void texture_panel(SDL_Renderer *r, const theme_t *t, int x, int y, int w, int h, int rad) {
+  SDL_Color white = { 255, 255, 255, 255 };
+  switch (g_glass_style) {
+    case 3:                                           /* sólido */
+      fill_rrect(r, x, y, w, h, rad, with_alpha(mixc(t->bg, white, 14), 248));
+      outline_rrect(r, x, y, w, h, rad, with_alpha(t->text, 30));
+      break;
+    case 4:                                           /* carbono */
+      fill_rrect(r, x, y, w, h, rad, with_alpha(mixc(t->bg, white, 10), 240));
+      copy_rows(r, pattern(r, 4), x, y, w, h, rad);
+      fill_rrect(r, x + rad / 2, y + 1, w - rad, 1, 0, with_alpha(t->text, 40));
+      outline_rrect(r, x, y, w, h, rad, with_alpha(t->text, 34));
+      break;
+    case 5:                                           /* metal cepillado */
+      fill_rrect(r, x, y, w, h, rad, (SDL_Color){ 0x3A, 0x3D, 0x46, 240 });
+      copy_rows(r, pattern(r, 5), x, y, w, h, rad);
+      fill_rrect(r, x, y, w, h / 2, rad, with_alpha(white, 10));         /* luz arriba */
+      fill_rrect(r, x + rad / 2, y + 1, w - rad, 1, 0, with_alpha(white, 90));
+      outline_rrect(r, x, y, w, h, rad, (SDL_Color){ 0x8A, 0x8E, 0x9A, 120 });
+      break;
+    case 6:                                           /* neón: borde del color de acento */
+      fill_rrect(r, x, y, w, h, rad, with_alpha(t->bg, 200));
+      for (int i = 6; i >= 1; i--)                    /* resplandor hacia dentro */
+        outline_rrect(r, x + i, y + i, w - 2 * i, h - 2 * i, rad > i ? rad - i : 0, with_alpha(t->accent, 10 + (6 - i) * 4));
+      outline_rrect(r, x, y, w, h, rad, with_alpha(t->accent, 255));
+      outline_rrect(r, x + 1, y + 1, w - 2, h - 2, rad > 1 ? rad - 1 : 0, with_alpha(t->accent, 200));
+      break;
+    case 7:                                           /* holográfico */
+      if (g_blur) copy_rows(r, g_blur, x, y, w, h, rad);
+      fill_rrect(r, x, y, w, h, rad, with_alpha(t->bg, 110));
+      copy_rows(r, pattern(r, 7), x, y, w, h, rad);
+      fill_rrect(r, x + rad / 2, y + 1, w - rad, 1, 0, with_alpha(white, 110));
+      outline_rrect(r, x, y, w, h, rad, with_alpha(white, 90));
+      break;
+    default:                                          /* 8: retro CRT */
+      fill_rrect(r, x, y, w, h, rad, with_alpha(t->bg, 215));
+      copy_rows(r, pattern(r, 8), x, y, w, h, rad);
+      outline_rrect(r, x, y, w, h, rad, with_alpha(t->accent, 90));
+      break;
+  }
+}
+
 static void glass(SDL_Renderer *r, const theme_t *t, int x, int y, int w, int h, int rad) {
   if (!g_glass_blur) { liquid(r, x, y, w, h, rad, 1.0f); return; }
+  if (rad * 2 > h) rad = h / 2;
+  if (g_glass_style >= 3) { texture_panel(r, t, x, y, w, h, rad); return; }
   if (rad * 2 > h) rad = h / 2;
   if (g_blur && g_glass_blur) {
     for (int dy = 0; dy < h; dy++) {
@@ -784,7 +901,7 @@ static void draw_options(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
   }
 
   char foot[80];
-  snprintf(foot, sizeof(foot), "LauncherMount 0.67  ·  %s", v->free_space[0] ? v->free_space : "");
+  snprintf(foot, sizeof(foot), "LauncherMount 0.85  ·  %s", v->free_space[0] ? v->free_space : "");
   set_color(r, t->line);
   SDL_RenderDrawLine(r, x + 32, UI_H - 66, x + w - 32, UI_H - 66);
   draw_text(r, f->tiny, foot, x + 32, UI_H - 52, t->text_dim, 0, 0);
@@ -1178,6 +1295,374 @@ static void draw_solar(SDL_Renderer *r, const theme_t *t, const fonts_t *f, cons
   }
 }
 
+/* Breve información del juego: /data/launchermount/info/<ID>.txt (0.72) */
+static const char *game_info(const game_t *g) {
+  static char id[16], txt[600];
+  if (strcmp(id, g->title_id)) {
+    char p[96];
+    FILE *fp;
+    snprintf(id, sizeof(id), "%s", g->title_id);
+    txt[0] = 0;
+    snprintf(p, sizeof(p), "/data/launchermount/info/%s.txt", g->title_id);
+    if ((fp = fopen(p, "r"))) {
+      size_t n = fread(txt, 1, sizeof(txt) - 1, fp);
+      txt[n] = 0;
+      fclose(fp);
+      for (char *c = txt; *c; c++) if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';
+    }
+  }
+  return txt[0] ? txt : NULL;
+}
+
+/* Parte un texto largo en hasta n líneas de max_w píxeles; la última acaba en «…» si no cabe */
+static int wrap_long(TTF_Font *font, const char *s, int max_w, char out[][160], int n) {
+  int k = 0;
+  char line[160] = "";
+  while (*s && k < n) {
+    char word[96]; int w = 0;
+    while (*s == ' ') s++;
+    while (*s && *s != ' ' && w < 95) word[w++] = *s++;
+    word[w] = 0;
+    if (!w) break;
+    char test[256];
+    snprintf(test, sizeof(test), "%s%s%s", line, line[0] ? " " : "", word);
+    if (line[0] && text_w(font, test) > max_w) {
+      if (k == n - 1) { snprintf(out[k++], 160, "%.150s…", line); return k; }
+      snprintf(out[k++], 160, "%s", line);
+      snprintf(line, sizeof(line), "%s", word);
+    } else snprintf(line, sizeof(line), "%.159s", test);
+  }
+  if (line[0] && k < n) snprintf(out[k++], 160, "%s", line);
+  return k;
+}
+
+/* =====================================================================
+ * Diseño 6: Rueda (estilo HyperSpin/Batocera). El arte del juego es el fondo;
+ * a la izquierda una ventana con los datos y la información; a la derecha la
+ * rueda curva con los títulos (o logos). ↑↓ gira.
+ * ===================================================================== */
+static void draw_wheel(SDL_Renderer *r, const theme_t *t, const fonts_t *f, const view_t *v,
+                       const anim_t *a, const game_t *shown) {
+  float e = ease_out(a->disc);
+  SDL_Color white = { 255, 255, 255, 255 };
+  char buf[128], lines[5][160];
+  int L = 56, slide = (int)((1 - e) * 20);
+
+  for (int x = 0; x < 760; x += 2)                     /* sombra suave a la izquierda */
+    fill_rrect(r, x, 0, 2, UI_H, 0, with_alpha(t->bg, (int)(150 * (1 - x / 760.0f))));
+
+  /* logo o título */
+  g_text_alpha = (int)(255 * e);
+  if (shown->logo) {
+    SDL_Rect lb = { L - slide, 200, 520, 110 };
+    SDL_SetTextureAlphaMod(shown->logo, g_text_alpha);
+    draw_fit(r, shown->logo, lb);
+    SDL_SetTextureAlphaMod(shown->logo, 255);
+  } else {
+    int nl = wrap_text(f->hero, shown->name, 620, (char (*)[96])lines);
+    for (int i = 0; i < nl && i < 2; i++) draw_text(r, f->hero, ((char (*)[96])lines)[i], L - slide, 236 + i * 56 - (nl > 1 ? 56 : 0), t->text, 0, 640);
+  }
+
+  /* la ventana con los datos */
+  const char *info = game_info(shown);
+  int nl = info ? wrap_long(f->small, info, 560, lines, 4) : 0;
+  int wy = 326, wh = 96 + nl * 26 + (info ? 26 : 0);
+  glass(r, t, L - 16, wy, 620, wh, 18);
+  snprintf(buf, sizeof(buf), "%s  ·  %s", CAT_LABEL[shown->category],
+           shown->category == CAT_GAME ? "PS5" : "PS5");
+  draw_text(r, f->tiny, buf, L + 4, wy + 18, t->accent, 0, 0);
+  snprintf(buf, sizeof(buf), "%s%s%s%s", shown->title_id, shown->version[0] ? "  ·  v" : "", shown->version,
+           shown->fav ? "  ·  ★ Favorito" : "");
+  draw_text(r, f->body, buf, L + 4, wy + 40, t->text, 0, 580);
+  for (int i = 0; i < nl; i++) draw_text(r, f->small, lines[i], L + 4, wy + 84 + i * 26, t->text_dim, 0, 580);
+  if (info) draw_text(r, f->tiny, "Fuente: Wikipedia", L + 4, wy + 84 + nl * 26 + 6, with_alpha(t->text_dim, 160), 0, 0);
+  g_text_alpha = 255;
+
+  /* rueda: los de lejos primero, el elegido encima y saliendo hacia delante */
+  const float R = 470, cx = UI_W + 210, cy = UI_H / 2 + 10, step = 0.30f;
+  int base = (int)floorf(a->scroll + 0.5f);
+  for (int ring_k = 5; ring_k >= 0; ring_k--) {
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+      if (ring_k == 0 && sgn == 1) continue;
+      int idx = base + ring_k * sgn;
+      if (idx < 0 || idx >= v->count) continue;
+      float off = idx - a->scroll, ang = off * step;
+      float d = fabsf(off), near = d < 1 ? 1 - d : 0;
+      float x = cx - R * cosf(ang) - 90 * near, y = cy + R * sinf(ang) * 0.95f;
+      float sc = 1.0f - (d > 3.5f ? 3.5f : d) * 0.13f;
+      int sel = idx == v->sel;
+      int w = (int)(380 * sc), h = (int)(84 * sc);
+      int px = (int)x - w / 2, py = (int)y - h / 2;
+      if (py < -h || py > UI_H) continue;
+      const game_t *it = v->items[idx];
+      int alpha = 255 - (int)((d > 4 ? 4 : d) * 45);
+      fill_rrect(r, px + 6, py + 10, w, h, h / 2, with_alpha(t->bg, alpha / 2));
+      fill_rrect(r, px, py, w, h, h / 2, with_alpha(sel ? mixc(t->bg, t->accent, 36) : t->bg, sel ? 240 : alpha * 3 / 4));
+      outline_rrect(r, px, py, w, h, h / 2, with_alpha(sel ? t->accent : white, sel ? 255 : alpha / 4));
+      if (sel) {
+        outline_rrect(r, px + 1, py + 1, w - 2, h - 2, h / 2 - 1, t->accent);
+        outline_rrect(r, px + 2, py + 2, w - 4, h - 4, h / 2 - 2, with_alpha(t->accent, 140));
+      }
+      if (it->logo) {
+        SDL_Rect lb = { px + h / 2, py + h / 8, w - h, h - h / 4 };
+        SDL_SetTextureAlphaMod(it->logo, (Uint8)alpha);
+        draw_fit(r, it->logo, lb);
+        SDL_SetTextureAlphaMod(it->logo, 255);
+      } else {
+        g_text_alpha = alpha;
+        TTF_Font *ft = sc > 0.9f ? f->title : sc > 0.7f ? f->body : f->small;
+        int th = TTF_FontHeight(ft);
+        draw_text(r, ft, it->name, px + w / 2, py + (h - th) / 2, sel ? t->accent : t->text, 1, w - h);
+        g_text_alpha = 255;
+      }
+    }
+  }
+}
+
+/* =====================================================================
+ * Diseño 7: Revelado. Las carátulas son fotos colgadas con pinzas de una
+ * cuerda, en un cuarto oscuro; solo la del centro tiene luz, el resto se ven
+ * a contraluz. Fotos de distintos formatos y tamaños. ← → corre las fotos.
+ * ===================================================================== */
+static const int PH_FMT[4][2] = { { 156, 196 }, { 214, 158 }, { 172, 172 }, { 140, 186 } };
+static void photo_size(const game_t *g, int idx, int *w, int *h) {
+  int k = (idx * 7 + g->title_id[6] + g->title_id[7]) & 3;
+  float s = 0.92f + ((idx * 13 + g->title_id[8]) % 5) * 0.04f;   /* 0,92 .. 1,08 */
+  *w = (int)(PH_FMT[k][0] * s); *h = (int)(PH_FMT[k][1] * s);
+}
+#define PH_SCALE 2              /* las fotos se hacen al doble, para que la central se vea nítida */
+#define PIN_H 40                /* alto de la pinza (sobresale por arriba), a escala 1 */
+static struct { const game_t *g; int w, h; SDL_Texture *lit, *dark; Uint32 used; } g_photo[16];
+
+static void draw_pin(SDL_Renderer *r, int cx, int top, int S) {   /* pinza de madera con muelle */
+  SDL_Color wood = { 0xC2, 0x93, 0x5E, 255 }, wood2 = { 0xA4, 0x76, 0x46, 255 }, grain = { 0x8A, 0x60, 0x38, 255 };
+  int hw = 7 * S, ph = PIN_H * S;
+  fill_rrect(r, cx - hw - S, top, hw, ph, 2 * S, wood);          /* mitad izquierda */
+  fill_rrect(r, cx + S, top, hw, ph, 2 * S, wood2);              /* mitad derecha */
+  for (int k = 0; k < 3; k++)                                    /* vetas */
+    fill_rrect(r, cx - hw + k * 2 * S, top + 4 * S, S, ph - 8 * S, 0, with_alpha(grain, 90));
+  fill_rrect(r, cx - 1 * S, top + 2 * S, 2 * S, ph - 4 * S, 0, (SDL_Color){ 0x6A, 0x48, 0x28, 255 });   /* junta */
+  int sy = top + ph * 38 / 100;                                  /* muelle de metal */
+  fill_rrect(r, cx - hw - 2 * S, sy, 2 * hw + 4 * S, 5 * S, 2 * S, (SDL_Color){ 0xC8, 0xCC, 0xD3, 255 });
+  fill_rrect(r, cx - hw - 2 * S, sy, 2 * hw + 4 * S, 2 * S, S, (SDL_Color){ 0xEE, 0xF0, 0xF3, 255 });
+  for (int k = -1; k <= 1; k++)
+    fill_rrect(r, cx + k * 3 * S - S, sy - 1 * S, 2 * S, 7 * S, S, (SDL_Color){ 0x8D, 0x92, 0x9B, 255 });
+}
+
+/* 0.75: la foto se pinta en una textura destino, se leen sus píxeles y de ahí
+ * salen dos texturas estáticas: la iluminada (tono cálido y luz que cae hacia
+ * abajo) y la silueta (casi negra, con un filo tenue que deja intuir el contorno). */
+static int photo_get(SDL_Renderer *r, const game_t *g, int w, int h, SDL_Texture **lit, SDL_Texture **dark) {
+  int victim = 0;
+  *lit = *dark = NULL;
+  for (int i = 0; i < 16; i++) {
+    if (g_photo[i].g == g && g_photo[i].w == w && g_photo[i].lit) {
+      g_photo[i].used = SDL_GetTicks(); *lit = g_photo[i].lit; *dark = g_photo[i].dark; return 0;
+    }
+    if (g_photo[i].used < g_photo[victim].used) victim = i;
+  }
+  if (g_photo[victim].lit) SDL_DestroyTexture(g_photo[victim].lit);
+  if (g_photo[victim].dark) SDL_DestroyTexture(g_photo[victim].dark);
+  g_photo[victim].lit = g_photo[victim].dark = NULL;
+  g_photo[victim].g = g; g_photo[victim].w = w; g_photo[victim].h = h; g_photo[victim].used = SDL_GetTicks();
+  int S = PH_SCALE, TW = w * S, TH = (h + PIN_H / 2) * S, top = PIN_H / 2 * S;
+  SDL_Texture *pt = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, TW, TH);
+  Uint32 *px = malloc((size_t)TW * TH * 4), *dk = malloc((size_t)TW * TH * 4);
+  if (!pt || !px || !dk) { if (pt) SDL_DestroyTexture(pt); free(px); free(dk); return -1; }
+  SDL_Texture *old = SDL_GetRenderTarget(r);
+  SDL_SetRenderTarget(r, pt);
+  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+  SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+  SDL_RenderClear(r);
+  int bw = 9 * S, bb = 22 * S;                                   /* borde blanco; abajo más ancho */
+  fill_rrect(r, 0, top, TW, TH - top, 2 * S, (SDL_Color){ 0xF4, 0xF1, 0xE8, 255 });
+  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+  SDL_Rect in = { bw, top + bw, TW - 2 * bw, TH - top - bw - bb };
+  SDL_Texture *img = g->cover ? g->cover : g->icon;
+  if (img) draw_cover(r, img, in);
+  else fill_rrect(r, in.x, in.y, in.w, in.h, 0, (SDL_Color){ 40, 40, 44, 255 });
+  outline_rrect(r, in.x, in.y, in.w, in.h, 0, (SDL_Color){ 0, 0, 0, 40 });
+  draw_pin(r, TW / 2, 0, S);
+  SDL_Rect all = { 0, 0, TW, TH };
+  int ok = SDL_RenderReadPixels(r, &all, SDL_PIXELFORMAT_ARGB8888, px, TW * 4) == 0;
+  SDL_SetRenderTarget(r, old);
+  SDL_DestroyTexture(pt);
+  if (!ok) { free(px); free(dk); return -1; }
+  for (int y = 0; y < TH; y++) {
+    float fall = 1.10f - 0.52f * (float)(y - top) / (TH - top);  /* 0.85: clara arriba, más oscura abajo */
+    if (fall > 1.10f) fall = 1.10f;
+    for (int x = 0; x < TW; x++) {
+      Uint32 c = px[y * TW + x];
+      Uint32 al = c >> 24;
+      int R = (int)(((c >> 16) & 255) * fall), G = (int)(((c >> 8) & 255) * fall * 0.94f),
+          B = (int)((c & 255) * fall * 0.82f);
+      if (R > 255) R = 255; if (G > 255) G = 255; if (B > 255) B = 255;
+      px[y * TW + x] = (al << 24) | (R << 16) | (G << 8) | B;
+      /* silueta: opaca y casi negra; filo de 1-2 px algo más claro en el borde */
+      Uint32 edge = 0;
+      if (al > 128) {
+        int e = 2 * S;
+        for (int k = 1; k <= e && !edge; k++) {
+          if (x - k < 0 || x + k >= TW || y - k < 0 || y + k >= TH) edge = k;
+          else if ((px[y * TW + x - k] >> 24) < 128 || (px[y * TW + x + k] >> 24) < 128 ||
+                   (px[(y - k) * TW + x] >> 24) < 128) edge = k;
+        }
+      }
+      if (al <= 128) dk[y * TW + x] = 0;
+      else if (edge) { int v = 26 - edge * 4; dk[y * TW + x] = 0xFF000000u | (v + 8) << 16 | (v + 3) << 8 | (v - 2); }
+      else dk[y * TW + x] = 0xFF070605u;
+    }
+  }
+  SDL_Texture *tl = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, TW, TH);
+  SDL_Texture *td = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, TW, TH);
+  if (tl) { SDL_UpdateTexture(tl, NULL, px, TW * 4); SDL_SetTextureBlendMode(tl, SDL_BLENDMODE_BLEND); }
+  if (td) { SDL_UpdateTexture(td, NULL, dk, TW * 4); SDL_SetTextureBlendMode(td, SDL_BLENDMODE_BLEND); }
+  free(px); free(dk);
+  g_photo[victim].lit = tl; g_photo[victim].dark = td;
+  *lit = tl; *dark = td;
+  return 0;
+}
+
+static float rope_y(float x) {                       /* la cuerda cuelga en curva */
+  float u = (x - UI_W / 2.0f) / (UI_W / 2.0f);
+  return 118 + 52 * (1 - u * u) - x * 0.015f;
+}
+
+/* Fondo del cuarto oscuro, calculado una vez píxel a píxel (sin escalones):
+ * haz de la lámpara, charco de luz, polvo, la pantalla metálica y la bombilla
+ * con su halo, viñeta y grano. */
+static SDL_Texture *g_dr_bg;
+#define DR_LAMP_Y 46
+static void darkroom_bg(SDL_Renderer *r) {
+  if (g_dr_bg) return;
+  Uint32 *px = malloc((size_t)UI_W * UI_H * 4);
+  if (!px) return;
+  const float cx = UI_W / 2.0f, ly = -40, tanc = 0.75f;
+  Uint32 seed = 12345;
+  for (int y = 0; y < UI_H; y++) {
+    for (int x = 0; x < UI_W; x++) {
+      float dx = x - cx, dy = y - ly;
+      float c = 1 - fabsf(dx) / (dy * tanc); if (c < 0) c = 0;
+      c = c * c * sqrtf(c);
+      float dd = (dx * dx + dy * dy) / (700.0f * 700.0f);
+      c /= 1 + 3 * dd;
+      float px_ = dx / 210.0f, py_ = (y - 420) / 200.0f;
+      float pool = expf(-(px_ * px_ + py_ * py_));
+      float L = 0.055f * c + 0.075f * pool;
+      seed = seed * 1664525u + 1013904223u;
+      float rnd = (seed >> 8) / 16777216.0f;
+      if (rnd > 0.9993f) L += c * 0.6f * (rnd - 0.9993f) / 0.0007f;     /* motas de polvo */
+      float wh = y < 40 ? 1 : y > 230 ? 0 : 1 - (y - 40) / 190.0f;     /* 0.82: luz blanca arriba */
+      float R = L, G = L * (0.80f + 0.20f * wh), B = L * (0.55f + 0.45f * wh);
+      /* 0.81: sin lámpara ni bombilla; la luz entra desde arriba, fuera de la pantalla */
+      float vx = dx / UI_W, vy = (y - UI_H / 2.0f) / UI_H;
+      float vig = 1 - 0.7f * (vx * vx + vy * vy);
+      seed = seed * 1664525u + 1013904223u;
+      float grain = ((seed >> 8) / 16777216.0f - 0.5f) * 0.004f;
+      R = R * vig + grain; G = G * vig + grain; B = B * vig + grain;
+      R = 1 - expf(-R * 1.6f); G = 1 - expf(-G * 1.6f); B = 1 - expf(-B * 1.6f);
+      int ir = (int)(R * 255 + 0.5f), ig = (int)(G * 255 + 0.5f), ib = (int)(B * 255 + 0.5f);
+      ir = ir < 0 ? 0 : ir > 255 ? 255 : ir; ig = ig < 0 ? 0 : ig > 255 ? 255 : ig; ib = ib < 0 ? 0 : ib > 255 ? 255 : ib;
+      px[y * UI_W + x] = 0xFF000000u | ir << 16 | ig << 8 | ib;
+    }
+  }
+  g_dr_bg = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, UI_W, UI_H);
+  if (g_dr_bg) { SDL_UpdateTexture(g_dr_bg, NULL, px, UI_W * 4); SDL_SetTextureBlendMode(g_dr_bg, SDL_BLENDMODE_NONE); }
+  free(px);
+}
+
+/* 0.78: el haz intenso de la bombilla va POR DELANTE de la cuerda y las fotos:
+ * textura aparte que se suma (blend ADD) al final. */
+static SDL_Texture *g_dr_beam;
+#define BEAM_W 900
+#define BEAM_H 300
+static void darkroom_beam(SDL_Renderer *r) {
+  if (g_dr_beam) return;
+  Uint32 *px = malloc((size_t)BEAM_W * BEAM_H * 4);
+  if (!px) return;
+  for (int j = 0; j < BEAM_H; j++) {
+    int y = j;                                       /* 0.81: el haz entra por el borde de arriba */
+    float yb = (float)(y + 70), half = 70 + yb * 0.95f;   /* cono normal, abierto (0.83) */
+    float fade = y < 170 ? 1 : y > 300 ? 0 : 1 - (y - 170) / 130.0f;
+    for (int i = 0; i < BEAM_W; i++) {
+      float dx = i - BEAM_W / 2.0f, tt = fabsf(dx) / half, v = 0;
+      if (tt < 1) { float p = (1 - tt * tt) * (1 - tt * tt); v = 0.58f * expf(-y / 230.0f) * p * fade * fade;   /* 0.85: más brillante */ }
+      float wh = y < 110 ? 1 : y > 290 ? 0 : 1 - (y - 110) / 180.0f;   /* 0.85: blanco hasta más abajo */
+      int R = (int)(v * 255), G = (int)(v * 255 * (0.86f + 0.14f * wh)), B = (int)(v * 255 * (0.62f + 0.38f * wh));
+      px[j * BEAM_W + i] = 0xFF000000u | R << 16 | G << 8 | B;
+    }
+  }
+  g_dr_beam = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, BEAM_W, BEAM_H);
+  if (g_dr_beam) { SDL_UpdateTexture(g_dr_beam, NULL, px, BEAM_W * 4); SDL_SetTextureBlendMode(g_dr_beam, SDL_BLENDMODE_ADD); }
+  free(px);
+}
+
+static void draw_darkroom(SDL_Renderer *r, const theme_t *t, const fonts_t *f, const view_t *v,
+                          const anim_t *a, const game_t *shown) {
+  SDL_Color warm = { 0xEB, 0xE1, 0xCD, 255 };
+  char buf[96];
+  const int CX = UI_W / 2;
+  darkroom_bg(r);
+  if (g_dr_bg) SDL_RenderCopy(r, g_dr_bg, NULL, NULL);
+  else { SDL_SetRenderDrawColor(r, 0, 0, 0, 255); SDL_RenderClear(r); }
+  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+
+  /* cuerda: en penumbra, iluminada bajo la lámpara */
+  for (int x = 0; x < UI_W; x += 4) {
+    float u = (x - CX) / 230.0f, b = 0.08f + 0.62f * expf(-u * u);
+    SDL_SetRenderDrawColor(r, (Uint8)(0xC0 * b), (Uint8)(0xAD * b), (Uint8)(0x8C * b), 255);
+    for (int k = 0; k < 2; k++) SDL_RenderDrawLine(r, x, (int)rope_y(x) + k, x + 4, (int)rope_y(x + 4) + k);
+  }
+
+  const float gap = 200;
+  int base = (int)floorf(a->scroll + 0.5f);
+  for (int pass = 0; pass < 2; pass++) {
+    for (int k = -4; k <= 4; k++) {
+      int idx = base + k;
+      if (idx < 0 || idx >= v->count) continue;
+      float off = idx - a->scroll;
+      int center = fabsf(off) < 0.5f;
+      if ((pass == 1) != center) continue;
+      float x = CX + off * gap;
+      const game_t *it = v->items[idx];
+      int pw, ph;
+      photo_size(it, idx, &pw, &ph);
+      if (x < -pw || x > UI_W + pw) continue;
+      SDL_Texture *lit, *dark;
+      photo_get(r, it, pw, ph, &lit, &dark);
+      if (!lit || !dark) continue;
+      float d = fabsf(off); if (d > 1) d = 1;
+      float tilt = (float)((int)((idx * 37 + it->title_id[5] * 11) % 17) - 8) * d;
+      float sc = 1.0f + 0.36f * (1 - d);
+      int w = (int)(pw * sc), h = (int)((ph + PIN_H / 2) * sc);
+      SDL_Rect dst = { (int)x - w / 2, (int)rope_y(x) - (int)(PIN_H * 0.4f * sc), w, h };
+      SDL_Point pin = { w / 2, (int)(PIN_H * 0.4f * sc) };
+      if (d < 1) {                                     /* sombra suave en la pared */
+        for (int s = 0; s < 3; s++) {
+          SDL_Rect sh = { dst.x - 2 + s * 2, dst.y + 12 + s * 5, dst.w, dst.h };   /* luz delante y arriba: sombra hacia abajo */
+          SDL_SetTextureAlphaMod(dark, (Uint8)(85 * (1 - d)));
+          SDL_RenderCopyEx(r, dark, NULL, &sh, tilt, &pin, SDL_FLIP_NONE);
+        }
+      }
+      SDL_SetTextureAlphaMod(dark, 255);
+      SDL_RenderCopyEx(r, dark, NULL, &dst, tilt, &pin, SDL_FLIP_NONE);
+      if (d < 1) {                                     /* se ilumina al llegar bajo la lámpara */
+        SDL_SetTextureAlphaMod(lit, (Uint8)(255 * (1 - d) * (1 - d)));
+        SDL_RenderCopyEx(r, lit, NULL, &dst, tilt, &pin, SDL_FLIP_NONE);
+        SDL_SetTextureAlphaMod(lit, 255);
+      }
+    }
+  }
+  darkroom_beam(r);                                  /* haz por delante de todo */
+  if (g_dr_beam) { SDL_Rect bd = { CX - BEAM_W / 2, 0, BEAM_W, BEAM_H }; SDL_RenderCopy(r, g_dr_beam, NULL, &bd); }
+  /* pie de foto */
+  draw_text(r, f->serif_mid, shown->name, CX, UI_H - 128, warm, 1, 900);
+  snprintf(buf, sizeof(buf), "%s  ·  %s%s%s", shown->title_id, CAT_LABEL[shown->category],
+           shown->version[0] ? "  ·  v" : "", shown->version);
+  draw_text(r, f->small, buf, CX, UI_H - 84, (SDL_Color){ 0x96, 0x8C, 0x7D, 255 }, 1, 900);
+  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+}
+
 /* =====================================================================
  * Diseño 5: Clásico. Fila de iconos arriba, el elegido más grande, y el
  * arte del juego de fondo. Admite carpetas (se gestionan desde Opciones).
@@ -1193,16 +1678,19 @@ static float row_size(int i, float scroll) {
 }
 
 static void draw_classic(SDL_Renderer *r, const theme_t *t, const fonts_t *f, const view_t *v,
-                         const anim_t *a, const game_t *shown) {
+                         const anim_t *a, const game_t *shown, int vert) {
+  /* vert = 1: «Clásico vertical» (0.72), la fila es una columna a la izquierda */
   float e = ease_out(a->disc);
+  const float VS = vert ? 0.82f : 1.0f;              /* iconos algo menores en vertical */
   SDL_Color white = { 255, 255, 255, 255 };
   const game_t *cur = v->items[v->sel];
   char buf[96];
 
   for (int x = 0; x < 900; x += 2)                     /* sombra izquierda para el texto */
     fill_rrect(r, x, 0, 2, UI_H, 0, with_alpha(t->bg, (int)(190 * (1 - x / 900.0f))));
-  for (int y = 0; y < 300; y += 2)                     /* y arriba, para la fila */
-    fill_rrect(r, 0, y, UI_W, 2, 0, with_alpha(t->bg, (int)(110 * (1 - y / 300.0f))));
+  if (!vert)
+    for (int y = 0; y < 300; y += 2)                   /* y arriba, para la fila */
+      fill_rrect(r, 0, y, UI_W, 2, 0, with_alpha(t->bg, (int)(110 * (1 - y / 300.0f))));
 
   if (v->folder[0]) {                                  /* ruta dentro de una carpeta */
     static const char *tabs[] = { "Juegos", "Apps", "Homebrew", "Sistema" };
@@ -1214,21 +1702,23 @@ static void draw_classic(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
   }
 
   /* posiciones de la fila: tamaños según la cercanía a la selección animada */
-  float pos = 48, sel_x = 48;
+  const float start = vert ? 112 : 48;
+  float pos = start, sel_x = start;
   int first = 0;
   for (int i = 0; i < v->count; i++) {
     if (i == (int)(a->scroll + 0.5f)) sel_x = pos;
-    pos += row_size(i, a->scroll) + ROW_GAP;
+    pos += row_size(i, a->scroll) * VS + ROW_GAP;
   }
-  float shift = sel_x - 48 - 3 * (ROW_SMALL + ROW_GAP);
+  float shift = sel_x - start - (vert ? 2 : 3) * (ROW_SMALL * VS + ROW_GAP);
   if (shift < 0) shift = 0;
-  pos = 48 - shift;
+  pos = start - shift;
   for (int i = 0; i < v->count; i++) {
-    float sz = row_size(i, a->scroll);
+    float sz = row_size(i, a->scroll) * VS;
     if (pos + sz < 0) { pos += sz + ROW_GAP; first = i + 1; continue; }
-    if (pos > UI_W) break;
+    if (pos > (vert ? UI_H : UI_W)) break;
     const game_t *g = v->items[i];
-    int x = (int)pos, y = ROW_Y, d = (int)sz, rad = d * 20 / ROW_SMALL;
+    int d = (int)sz, x = vert ? 48 + (int)((ROW_BIG * VS - sz) / 2) : (int)pos, y = vert ? (int)pos : ROW_Y;
+    int rad = d * 20 / ROW_SMALL;
     int selected = i == v->sel;
     if (rad > d * 30 / ROW_BIG) rad = d * 30 / ROW_BIG;
     fill_rrect(r, x + 4, y + 10, d, d, rad, with_alpha(t->bg, 120));
@@ -1240,7 +1730,7 @@ static void draw_classic(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
         SDL_Rect dst = { x + pad + (k % 2) * (m + gap), y + pad + (k / 2) * (m + gap), m, m };
         SDL_RenderCopy(r, g->mini[k], NULL, &dst);
       }
-      draw_text(r, f->tiny, g->name, x, y + d + 8, selected ? t->accent : t->text, 0, d + 40);
+      if (!vert) draw_text(r, f->tiny, g->name, x, y + d + 8, selected ? t->accent : t->text, 0, d + 40);
     } else if (g->category == CAT_SYSTEM) {
       glass(r, t, x, y, d, d, rad);
       float s = d / 240.0f;
@@ -1248,19 +1738,35 @@ static void draw_classic(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
       else icon_home(r, x + d / 2.0f, y + d / 2.0f + 4 * s, s * 1.1f, t->accent);
     } else {
       SDL_Texture *tex = g->tile ? g->tile : g->icon;
-      if (tex) { SDL_Rect dst = { x, y, d, d }; SDL_RenderCopy(r, tex, NULL, &dst); }
-      outline_rrect(r, x, y, d, d, rad, with_alpha(white, 50));
+      float grow = vert ? 1 - fabsf(i - a->scroll) : 0;  /* 0.73: en vertical el elegido se estira */
+      if (grow > 0.02f) {
+        int dw = d + (int)(d * 0.95f * grow);
+        SDL_Rect dst = { x, y, dw, d };
+        SDL_Texture *art = g == shown ? library_art_of(g) : NULL;
+        if (tex) draw_cover(r, tex, dst);
+        if (art) {                                      /* el arte del juego aparece al estirarse */
+          SDL_SetTextureAlphaMod(art, (Uint8)(255 * grow));
+          draw_cover(r, art, dst);
+          SDL_SetTextureAlphaMod(art, 255);
+        }
+        outline_rrect(r, x, y, dw, d, rad, with_alpha(white, 50));
+        d = dw;                                         /* el marco de selección abarca la tarjeta */
+      } else {
+        if (tex) { SDL_Rect dst = { x, y, d, d }; SDL_RenderCopy(r, tex, NULL, &dst); }
+        outline_rrect(r, x, y, d, d, rad, with_alpha(white, 50));
+      }
     }
     if (selected) {
+      int sw = d, sh = vert ? (int)sz : d;
       for (int k = 0; k < 3; k++)
-        outline_rrect(r, x - 5 - k, y - 5 - k, d + 10 + 2 * k, d + 10 + 2 * k, rad + 5 + k, t->accent);
+        outline_rrect(r, x - 5 - k, y - 5 - k, sw + 10 + 2 * k, sh + 10 + 2 * k, rad + 5 + k, t->accent);
     }
-    pos += sz + ROW_GAP;
+    pos += (vert ? sz : sz) + ROW_GAP;
   }
   (void)first;
 
   /* datos del elegido */
-  int L = 48, y = 330 + (int)((1 - e) * 14);
+  int L = vert ? 330 : 48, y = (vert ? 250 : 330) + (int)((1 - e) * 14);
   g_text_alpha = (int)(255 * e);
   if (cur->is_folder) {
     snprintf(buf, sizeof(buf), "CARPETA  ·  %d %s", cur->members,
@@ -1284,17 +1790,19 @@ static void draw_classic(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
   }
   g_text_alpha = 255;
 
-  /* botones */
-  int by = 486;
+  /* botones: 0.81 abajo a la derecha (encima de la guía del mando si se ve); se pueden ocultar */
+  if (v->hide_btns) return;
   const char *main_lbl = cur->is_folder ? "Abrir carpeta" : cur->category == CAT_GAME ? "Jugar" : "Abrir";
   int bw = text_w(f->body, main_lbl) + 84;
-  fill_rrect(r, L, by, bw, 48, 24, t->accent);
-  draw_glyph(r, BTN_X, L + 34, by + 24, 7, t->bg);
-  draw_text(r, f->body, main_lbl, L + 52, by + 14, t->bg, 0, 0);
   int ow = text_w(f->body, "OPTIONS  Opciones") + 48;
-  glass(r, t, L + bw + 12, by, ow, 48, 24);
-  draw_text(r, f->body, "OPTIONS  Opciones", L + bw + 12 + ow / 2, by + 14, t->text, 1, 0);
-  if (!cur->is_folder && cur->fav) draw_text(r, f->small, "★ Favorito", L + bw + ow + 36, by + 15, t->accent, 0, 0);
+  int by = v->hide_pad ? UI_H - 24 - 48 : UI_H - 24 - 112 - 16 - 48;
+  int bx = UI_W - 48 - ow - 12 - bw;
+  if (!cur->is_folder && cur->fav) draw_text(r, f->small, "★ Favorito", bx - 14, by + 15, t->accent, 2, 0);
+  fill_rrect(r, bx, by, bw, 48, 24, t->accent);
+  draw_glyph(r, BTN_X, bx + 34, by + 24, 7, t->bg);
+  draw_text(r, f->body, main_lbl, bx + 52, by + 14, t->bg, 0, 0);
+  glass(r, t, bx + bw + 12, by, ow, 48, 24);
+  draw_text(r, f->body, "OPTIONS  Opciones", bx + bw + 12 + ow / 2, by + 14, t->text, 1, 0);
 }
 
 /* =====================================================================
@@ -1317,14 +1825,14 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
   if (v->count == 0) {
     g_blur = NULL;
     UT("vacio: pestanas...");
-    draw_tabs(r, t, f, v, a);
+    draw_tabs(r, t, f, v, a);                       /* sin juegos: siempre a la vista */
     UT("vacio: estado...");
     draw_status(r, t, f, v);
     UT("vacio: textos...");
     draw_text(r, f->title, "Nada en esta pestaña", UI_W / 2, UI_H / 2 - 30, t->text, 1, 0);
     draw_text(r, f->body, "Cambia de pestaña con L1 / R1", UI_W / 2, UI_H / 2 + 20, t->text_dim, 1, 0);
     UT("vacio: mando...");
-    draw_controller(r, t, f, a);
+    if (!v->hide_pad) draw_controller(r, t, f, a);
     UT("vacio: fin");
 #ifdef LM_NATIVE
     ui_frames++;
@@ -1338,6 +1846,7 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
   g_art_alpha = t->art_alpha;
   g_glass_tint = t->glass_tint;
   g_glass_blur = t->glass_blur;
+  g_glass_style = t->glass_style;
 
   UT("fondo...");
   int wall = t->bg_mode != BG_ART && bg_draw(r, 0);   /* fondo propio o animado */
@@ -1371,17 +1880,21 @@ void ui_draw(SDL_Renderer *r, const theme_t *t, const fonts_t *f,
     case 1:  draw_editorial(r, t, f, v, a, shown); break;
     case 2:  draw_constellation(r, t, f, v, a, shown); break;
     case 3:  draw_solar(r, t, f, v, a, shown); break;
-    case 4:  draw_classic(r, t, f, v, a, shown); break;
+    case 4:  draw_classic(r, t, f, v, a, shown, 0); break;
+    case 7:  draw_classic(r, t, f, v, a, shown, 1); break;
+    case 5:  draw_wheel(r, t, f, v, a, shown); break;
+    case 6:  draw_darkroom(r, t, f, v, a, shown); break;
     default: draw_orbit(r, t, f, v, a, shown); break;
   }
 
   UT("pestanas...");
-  draw_tabs(r, t, f, v, a);
+  if (!v->hide_tabs || (v->tabs_flash && SDL_TICKS_PASSED(v->tabs_flash, SDL_GetTicks())))
+    draw_tabs(r, t, f, v, a);
   if (!v->opts_open) {               /* con Opciones abierto, nada detrás del cristal */
     UT("estado...");
     draw_status(r, t, f, v);
     UT("mando...");
-    draw_controller(r, t, f, a);
+    if (!v->hide_pad) draw_controller(r, t, f, a);
   }
   UT("contador...");
 

@@ -20,7 +20,7 @@ APPDIR    := $(OUT)/LauncherMount
 UI_BIN    := $(APPDIR)/launchermount.elf
 AGENT_BIN := $(OUT)/lm-agent.elf
 SETUP_BIN := $(OUT)/setup/lm-setup.elf
-VERSION   ?= 0.67
+VERSION   ?= 0.85
 
 UI_SRCS := src/main.c src/ui.c src/gfx.c src/library.c src/theme.c src/launch.c src/bg.c src/sound.c
 

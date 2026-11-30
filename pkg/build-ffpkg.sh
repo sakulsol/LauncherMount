@@ -15,7 +15,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo="$here/.."
 : "${KIT:?}" "${NTOOL:?}" "${LIBC:?}" "${SDK:?}" "${ALEMBIC:?}"
-ver=${VERSION:-0.67}
+ver=${VERSION:-0.85}
 work="$repo/build/ffpkg"; app="$work/LMNT00002"; rm -rf "$work"; mkdir -p "$app"/{sce_sys,sce_module,assets}
 
 # 1. agente (payload) y, para el instalador opcional, el resto

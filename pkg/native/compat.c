@@ -41,25 +41,71 @@ char *strcasestr(const char *h, const char *n) {
   return l ? NULL : (char *)h;
 }
 
-/* --- directorios con getdents (libkernel) --- */
+/* --- directorios ---
+ * Primero getdents (libkernel). En la app nativa getdents falla en /data, así que
+ * 0.68: si falla, se usa la lista que escribe el agente en
+ * /data/launchermount/mirror/ls/<ruta con '/' -> '_'>.txt (un nombre por línea). */
 int getdents(int fd, char *buf, int n);
+void lm_trace(const char *s);
 typedef struct {
-  int fd, len, off;
-  char buf[8192];
+  int fd, len, off, idx;           /* idx: 1 = lista del agente en buf (texto) */
+  struct dirent ent;
+  char buf[16384];
 } lm_dir;
+
+static int lm_index_load(lm_dir *d, const char *path) {
+  char ip[600], *o;
+  int fd, n;
+  o = ip + snprintf(ip, sizeof(ip), "/data/launchermount/mirror/ls/");
+  for (const char *p = path; *p && o < ip + sizeof(ip) - 8; p++) *o++ = *p == '/' ? '_' : *p;
+  while (o > ip && o[-1] == '_') o--;               /* sin '/' final */
+  snprintf(o, ip + sizeof(ip) - o, ".txt");
+  if ((fd = open(ip, O_RDONLY)) < 0) return -1;
+  n = read(fd, d->buf, sizeof(d->buf) - 1);
+  close(fd);
+  if (n < 0) return -1;
+  d->buf[n] = 0;
+  d->len = n; d->off = 0; d->idx = 1; d->fd = -1;
+  { char m[700]; snprintf(m, sizeof(m), "carpeta por lista del agente: %s", path); lm_trace(m); }
+  return 0;
+}
 
 DIR *opendir(const char *path) {
   lm_dir *d;
-  int fd = open(path, O_RDONLY | O_DIRECTORY);
-  if (fd < 0) return NULL;
-  if (!(d = calloc(1, sizeof(*d)))) { close(fd); return NULL; }
-  d->fd = fd;
-  return (DIR *)d;
+  int fd;
+  if (!(d = calloc(1, sizeof(*d)))) return NULL;
+  fd = open(path, O_RDONLY | O_DIRECTORY);
+  if (fd >= 0) {
+    d->fd = fd;
+    d->len = getdents(fd, d->buf, sizeof(d->buf));
+    if (d->len >= 0) return (DIR *)d;                 /* getdents funciona */
+    close(fd);
+  }
+  if (lm_index_load(d, path) == 0) return (DIR *)d;
+  free(d);
+  return NULL;
 }
 
 struct dirent *readdir(DIR *dir) {
   lm_dir *d = (lm_dir *)dir;
   struct dirent *e;
+  if (d->idx) {
+    while (d->off < d->len) {
+      char *s = d->buf + d->off, *nl = strchr(s, '\n');
+      size_t l = nl ? (size_t)(nl - s) : strlen(s);
+      d->off += (int)l + 1;
+      if (l && s[l - 1] == '\r') l--;
+      if (!l || l > 255) continue;
+      memset(&d->ent, 0, sizeof(d->ent));
+      memcpy(d->ent.d_name, s, l);
+      d->ent.d_namlen = (uint8_t)l;
+      d->ent.d_fileno = 1;
+      d->ent.d_reclen = sizeof(d->ent);
+      d->ent.d_type = DT_UNKNOWN;
+      return &d->ent;
+    }
+    return NULL;
+  }
   for (;;) {
     if (d->off >= d->len) {
       d->len = getdents(d->fd, d->buf, sizeof(d->buf));
@@ -76,7 +122,7 @@ struct dirent *readdir(DIR *dir) {
 int closedir(DIR *dir) {
   lm_dir *d = (lm_dir *)dir;
   if (!d) return -1;
-  close(d->fd);
+  if (d->fd >= 0) close(d->fd);
   free(d);
   return 0;
 }

@@ -51,6 +51,8 @@ typedef struct {
   int        opts_n;
   const char *opts_title;  /* NULL = "Opciones" */
   char       folder[24];   /* carpeta abierta en el diseño Clásico */
+  int        hide_tabs, hide_pad, hide_btns;  /* 0.81: hide_btns, botones del Clásico */   /* 0.69: ocultar la barra de pestañas / la guía del mando */
+  Uint32     tabs_flash;   /* con las pestañas ocultas, se ven hasta este SDL_GetTicks() */
   float      exit_hold;    /* segundos con L2+R2 pulsados (sale al llegar a 1) */
   const char *status;
   char       ip[32];

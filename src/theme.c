@@ -22,6 +22,7 @@ void theme_defaults(theme_t *t) {
   t->art_alpha   = 40;
   t->glass_tint  = 0;
   t->glass_blur  = 0;
+  t->glass_style = 0;
   t->orbit_count = 9;
   t->planet_min  = 36;
   t->planet_max  = 140;
