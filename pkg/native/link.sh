@@ -7,9 +7,9 @@ here=$(cd "$(dirname "$0")" && pwd); repo="$here/../.."
 H=${HOMEBREW:-/opt/ps5-payload-sdk/target/user/homebrew}
 out=$1; b="$repo/build/native"; mkdir -p "$b"
 W="sh $KIT/tooling/prospero-clang18"; export PS5_PAYLOAD_SDK=$SDK PS5_CLANG=${PS5_CLANG:-$(command -v clang-18)}
-CF="-std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -DLM_NATIVE -DLM_NO_VIDEO -I$repo/src -I$H/include -I$H/include/SDL2 -I$H/include/freetype2 -D_REENTRANT -DLM_VERSION=\"${VERSION:-0}\""
+CF="-std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -DLM_NATIVE -DLM_NO_VIDEO -I$repo/src -I$repo/src/atrac9 -I$H/include -I$H/include/SDL2 -I$H/include/freetype2 -D_REENTRANT -DLM_VERSION=\"${VERSION:-0}\""
 objs=()
-for f in "$repo"/src/*.c "$here"/compat.c "$here"/crash.c "$here"/app_heap.c "$here"/runtime_shims.c; do
+for f in "$repo"/src/*.c "$repo"/src/atrac9/*.c "$here"/compat.c "$here"/crash.c "$here"/app_heap.c "$here"/runtime_shims.c; do
   o="$b/$(basename "$f" .c).o"; $W $CF -c "$f" -o "$o"; objs+=("$o")
 done
 for n in app_crt app_cpp_runtime; do

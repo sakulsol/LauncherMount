@@ -788,6 +788,18 @@ static int mirror_pass(const char *src, const char *kind, const char *sub, int p
     } else {
       snprintf(f1, sizeof(f1), "%s/pic0.png", from); snprintf(f2, sizeof(f2), "%s/pic0.png", to); sync_file(f1, f2, 1);
       snprintf(f1, sizeof(f1), "%s/pic1.png", from); snprintf(f2, sizeof(f2), "%s/pic1.png", to); sync_file(f1, f2, 1);
+      /* 0.87: títulos que solo traen el fondo en .dds */
+      {
+        struct stat p0, p1;
+        char g0[600], g1[600];
+        snprintf(g0, sizeof(g0), "%s/pic0.png", from); snprintf(g1, sizeof(g1), "%s/pic1.png", from);
+        if (stat(g0, &p0) && stat(g1, &p1)) {
+          snprintf(f1, sizeof(f1), "%s/pic0.dds", from); snprintf(f2, sizeof(f2), "%s/pic0.dds", to); sync_file(f1, f2, 1);
+          if (stat(f1, &p0)) { snprintf(f1, sizeof(f1), "%s/pic1.dds", from); snprintf(f2, sizeof(f2), "%s/pic1.dds", to); sync_file(f1, f2, 1); }
+        }
+      }
+      /* 0.86: música del juego (la app la suena al ponerse encima) */
+      snprintf(f1, sizeof(f1), "%s/snd0.at9", from); snprintf(f2, sizeof(f2), "%s/snd0.at9", to); sync_file(f1, f2, 1);
     }
     n++;
   }
@@ -936,7 +948,7 @@ int main(void) {
   mirror_start();                               /* 0.60: biblioteca para la app nativa */
   {                                             /* 0.63: qué sabe hacer este agente (la app lo mira) */
     FILE *pf = fopen("/data/launchermount/agent.proto", "w");
-    if (pf) { fputs("9\n", pf); fclose(pf); }
+    if (pf) { fputs("11\n", pf); fclose(pf); }
   }
   notify("LauncherMount Agent activo");
   autostart();

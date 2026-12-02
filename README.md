@@ -32,6 +32,9 @@ Probado en una PS5 con firmware **13.60**.
   - **Rueda**: carrusel lateral de títulos (estilo HyperSpin/Batocera) con los datos del juego en una ventana de cristal.
   - **Revelado**: las carátulas cuelgan como fotos en una cuerda de cuarto oscuro; solo la del centro queda bajo el haz de luz.
 - **Fondos, música y tipos de letra propios**.
+- **Música de cada juego** al ponerse encima (su `snd0.at9`, como en el menú de la PS5), con fundido; los que no la traen suenan con un fondo ambiental o con tu `sounds/juego.ogg`.
+- **Fondos `.dds`** (BC7/BC1/BC3) para títulos que no traen PNG, como ProsperoEden.
+- **Volumen con barra gráfica** en Opciones.
 - **16 colores de acento**, 13 colores de texto y 9 acabados de ventana (cristal, metal cepillado y otros).
 - **Ocultar** la barra de pestañas, la guía del mando y los botones del Clásico.
 
@@ -60,7 +63,7 @@ El agente espera a que kraken-mount haya montado la imagen y entonces abre Launc
 
 ### Actualizar
 
-Copia el `.ffpkg` nuevo **con su nombre de versión** (`LauncherMount-0.85.ffpkg`) y **borra el anterior**: con el mismo nombre, kraken-mount sigue usando la imagen ya montada. Después, **Volver a cargar**.
+Copia el `.ffpkg` nuevo **con su nombre de versión** (`LauncherMount-0.90.ffpkg`) y **borra el anterior**: con el mismo nombre, kraken-mount sigue usando la imagen ya montada. Después, **Volver a cargar**.
 
 **Desde la 0.62 o anteriores:** borra `LauncherMount.ffpkg` y quita el icono viejo (LMNT00001) en kraken-mount. websrv y `/data/homebrew/LauncherMount` ya no hacen falta para LauncherMount. Si tenías `aurora-agent` o una versión vieja de `launchermount-agent` en el autoload, sustitúyela por el `lm-agent.elf` nuevo.
 
@@ -85,6 +88,7 @@ Todo en **`/data/launchermount/`** (detalle en la presentación PDF, `docs/Launc
 - `folders.txt`: carpetas.
 - `covers/<TITLEID>.png` y `logos/<TITLEID>.png`: carátulas y logos.
 - `wallpapers/`, `music/`, `fonts/`, `sounds/`: fondos, música, tipos de letra y sonidos propios (el agente lista estas carpetas para la app).
+- `sounds/juego.ogg` (o `.mp3`, `.wav`, `.flac`): sonido para los juegos sin música propia.
 - `info/<TITLEID>.txt`: texto breve del juego que muestra el diseño Rueda (si no existe, no se muestra la ventana).
 - `debug`: si existe (vacío), la app escribe `launchermount.log` paso a paso.
 
@@ -110,8 +114,8 @@ Todo en **`/data/launchermount/`** (detalle en la presentación PDF, `docs/Launc
 
 ## Licencia
 
-GPL-3.0. `agent/pt.c` y `agent/elfldr.c` proceden de [websrv](https://github.com/ps5-payload-dev/websrv) (John Törnblom, GPL-3.0). `pkg/native/app_heap.c` y `runtime_shims.c` proceden de ps5-homebrew-ui (BlackBearReloaded, GPL-3.0). Tipos de letra con licencia OFL (archivos junto a cada fuente).
+GPL-3.0. `agent/pt.c` y `agent/elfldr.c` proceden de [websrv](https://github.com/ps5-payload-dev/websrv) (John Törnblom, GPL-3.0). `pkg/native/app_heap.c` y `runtime_shims.c` proceden de ps5-homebrew-ui (BlackBearReloaded, GPL-3.0). Tipos de letra con licencia OFL (archivos junto a cada fuente). `src/atrac9/` es [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (Alex Barney, MIT) y `src/bcdec.h` es [bcdec](https://github.com/iOrange/bcdec) (Sergii Kudlai, MIT).
 
 ---
 
-**English:** LauncherMount is a launcher for jailbroken PS5 consoles (tested on 13.60) with eight layouts (including Vertical classic, Wheel and Darkroom), custom wallpapers, music and fonts. Since 0.63 it is a native app (LMNT00002) in its own `.ffpkg`: no websrv, no browser, no "Homebrew Launcher". Copy `LauncherMount-x.xx.ffpkg` to `/data/homebrew/`, reload kraken-mount (or ShadowMount+) and open the LauncherMount icon. Games launch without the PS5 menu and return to LauncherMount when closed. For autostart after the jailbreak, add `lm-agent.elf` last to Payload Manager's autoload and turn on Options → "Abrir al arrancar".
+**English:** LauncherMount is a launcher for jailbroken PS5 consoles (tested on 13.60) with eight layouts (including Vertical classic, Wheel and Darkroom), custom wallpapers, music and fonts, per-game music (the game's own snd0.at9) when you hover a title, and .dds backgrounds. Since 0.63 it is a native app (LMNT00002) in its own `.ffpkg`: no websrv, no browser, no "Homebrew Launcher". Copy `LauncherMount-x.xx.ffpkg` to `/data/homebrew/`, reload kraken-mount (or ShadowMount+) and open the LauncherMount icon. Games launch without the PS5 menu and return to LauncherMount when closed. For autostart after the jailbreak, add `lm-agent.elf` last to Payload Manager's autoload and turn on Options → "Abrir al arrancar".

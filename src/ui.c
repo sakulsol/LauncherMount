@@ -894,14 +894,31 @@ static void draw_options(SDL_Renderer *r, const theme_t *t, const fonts_t *f, co
       fill_rrect(r, x + 28, y, w - 56, rh, 10, with_alpha(t->bg, 25 + g_glass_tint));
     }
     draw_text(r, f->body, v->opts[i].label, x + 44, y + ty, t->text, 0, 200);
-    if (v->opts[i].value[0])
+    if (v->opts[i].value[0] == '\x01') {        /* 0.90: volumen como barra de 10 segmentos */
+      int lv = v->opts[i].value[1] - '0';
+      SDL_Color tc = cur && g_glass_blur ? t->accent : t->text;
+      int right = x + w - 44, cy = y + rh / 2;
+      int gt = text_w(f->small, "›");
+      draw_text(r, f->small, "›", right, y + ty + 1, tc, 2, 0);
+      int bw = 190, sg = 10, gap = 4, sw = (bw - gap * (sg - 1)) / sg;
+      int bx = right - gt - 12 - bw, base = cy + 10;
+      for (int k = 0; k < sg; k++) {
+        int hh = 7 + k * 13 / 9, sx = bx + k * (sw + gap);
+        if (k < lv) fill_rrect(r, sx, base - hh, sw, hh, 2, t->accent);
+        else outline_rrect(r, sx, base - hh, sw, hh, 2, with_alpha(t->text, 150));
+      }
+      draw_text(r, f->small, "‹", bx - 12, y + ty + 1, tc, 2, 0);
+      char pc[16];
+      if (lv) snprintf(pc, sizeof(pc), "%d%%", lv * 10); else snprintf(pc, sizeof(pc), "Silencio");
+      draw_text(r, f->tiny, pc, bx - 12 - text_w(f->small, "‹") - 12, y + ty + 4, t->text_dim, 2, 0);
+    } else if (v->opts[i].value[0])
       draw_text(r, f->small, v->opts[i].value, x + w - 44, y + ty + 1,
                 cur && g_glass_blur ? t->accent : t->text, 2, 200);
     y += step;
   }
 
   char foot[80];
-  snprintf(foot, sizeof(foot), "LauncherMount 0.85  ·  %s", v->free_space[0] ? v->free_space : "");
+  snprintf(foot, sizeof(foot), "LauncherMount 0.90  ·  %s", v->free_space[0] ? v->free_space : "");
   set_color(r, t->line);
   SDL_RenderDrawLine(r, x + 32, UI_H - 66, x + w - 32, UI_H - 66);
   draw_text(r, f->tiny, foot, x + 32, UI_H - 52, t->text_dim, 0, 0);

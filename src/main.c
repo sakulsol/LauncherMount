@@ -130,10 +130,10 @@ static const char *FOLDER_PRESETS[] = { "Acción", "Aventura", "Carreras", "Depo
 static game_t folder_items[32];
 
 static struct { int accent, art, sort, glass, cases, layout, bgmode, bgwhich, sfx, sfxvol, music, musicvol,
-                font, fontsize, textcolor, hidetabs, hidepad, hidebtns; } settings = { .sfxvol = 6, .musicvol = 4, .fontsize = 1 };
+                font, fontsize, textcolor, hidetabs, hidepad, hidebtns, gamesnd; } settings = { .sfxvol = 6, .musicvol = 4, .fontsize = 1, .gamesnd = 1 };
 
 enum { OPT_LAYOUT, OPT_FOLDER, OPT_ACCENT, OPT_FONT, OPT_FONTSIZE, OPT_TEXTCOLOR, OPT_BGMODE, OPT_BGWHICH, OPT_ART, OPT_GLASS, OPT_CASE, OPT_TABS, OPT_PAD, OPT_BTNS, OPT_SORT,
-       OPT_SFX, OPT_SFXVOL, OPT_MUSIC, OPT_MUSICVOL, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
+       OPT_SFX, OPT_SFXVOL, OPT_MUSIC, OPT_MUSICVOL, OPT_GAMESND, OPT_AUTOSTART, OPT_DIRECT, OPT_RESCAN, OPT_THEME, OPT_HOME, OPT_N };
 
 #define AUTOSTART_PATH LM_DIR "/autostart"
 #define DIRECT_PATH    LM_DIR "/direct"    /* homebrew.js abre LauncherMount al cargar la lista */
@@ -185,6 +185,7 @@ static void load_settings(void) {
     sscanf(line, "hidetabs=%d", &settings.hidetabs);
     sscanf(line, "hidepad=%d", &settings.hidepad);
     sscanf(line, "hidebtns=%d", &settings.hidebtns);
+    sscanf(line, "gamesnd=%d", &settings.gamesnd);
   }
   fclose(f);
   if (settings.accent < 0 || settings.accent >= ACCENTS_N) settings.accent = 0;
@@ -212,7 +213,7 @@ static void save_settings(void) {
   fprintf(f, "bgmode=%d\nbgwhich=%d\nsfx=%d\nsfxvol=%d\nmusic=%d\nmusicvol=%d\n", settings.bgmode,
           settings.bgwhich, settings.sfx, settings.sfxvol, settings.music, settings.musicvol);
   fprintf(f, "font=%d\nfontsize=%d\ntextcolor=%d\n", settings.font, settings.fontsize, settings.textcolor);
-  fprintf(f, "hidetabs=%d\nhidepad=%d\nhidebtns=%d\n", settings.hidetabs, settings.hidepad, settings.hidebtns);
+  fprintf(f, "hidetabs=%d\nhidepad=%d\nhidebtns=%d\ngamesnd=%d\n", settings.hidetabs, settings.hidepad, settings.hidebtns, settings.gamesnd);
   fclose(f);
 }
 
@@ -257,8 +258,9 @@ static void apply_media(SDL_Renderer *r) {
 }
 
 static void vol_bar(char *out, int v) {
-  int k = 0;
-  for (int i = 0; i < 10; i++) k += snprintf(out + k, 48 - k, "%s", i < v ? "▮" : "▯");
+  /* 0.89: las fuentes no traen ▮▯ (salían cajas iguales) */
+  /* 0.90: marca para que ui.c dibuje la barra gráfica (0..10) */
+  out[0] = '\x01'; out[1] = (char)('0' + (v < 0 ? 0 : v > 10 ? 10 : v)); out[2] = 0;
 }
 
 static void trace(const char *step);
@@ -464,7 +466,7 @@ static void fill_options(view_t *v) {
   static const char *labels[OPT_N] = { "Diseño", "Mover a carpeta", "Color de acento",
                                        "Tipo de letra", "Tamaño del texto", "Color del texto", "Fondo", "Cuál",
                                        "Arte del juego", "Cristal", "Estuche", "Pestañas", "Guía del mando", "Botones", "Ordenar por",
-                                       "Sonidos", "Volumen efectos", "Música", "Volumen música",
+                                       "Sonidos", "Volumen efectos", "Música", "Volumen música", "Música del juego",
                                        "Abrir al arrancar", "Apertura directa",
                                        "Volver a escanear", "Recargar tema", "Inicio de PS5" };
   v->opts_n = OPT_N;
@@ -491,6 +493,7 @@ static void fill_options(view_t *v) {
   if (!sound_song_count()) snprintf(v->opts[OPT_MUSIC].value, 48, "Sin canciones");
   else snprintf(v->opts[OPT_MUSIC].value, 48, "‹ %s ›", settings.music ? "Sí" : "No");
   vol_bar(v->opts[OPT_MUSICVOL].value, settings.musicvol);
+  snprintf(v->opts[OPT_GAMESND].value, 48, "‹ %s ›", settings.gamesnd ? "Sí" : "No");
   snprintf(v->opts[OPT_SORT].value, 48, "‹ %s ›", SORT_NAMES[settings.sort]);
   snprintf(v->opts[OPT_GLASS].value, 48, "‹ %s ›", GLASS_NAMES[settings.glass]);
   snprintf(v->opts[OPT_CASE].value, 48, "‹ %s ›", CASE_NAMES[settings.cases]);
@@ -620,7 +623,7 @@ static void native_agent(void) {
     FILE *pf = fopen(LM_DIR "/agent.proto", "r");
     int proto = 0;
     if (pf) { if (fscanf(pf, "%d", &proto) != 1) proto = 0; fclose(pf); }
-    if (proto >= 9) return;
+    if (proto >= 11) return;           /* 0.87: el 11 copia música y fondos .dds */
   }
   trace(port_up(9095) ? "agente: version antigua, se carga el nuevo" : "agente: no responde, se carga");
   if ((fd = open(LM_APP_BASE "/assets/lm-agent.elf", O_RDONLY)) < 0) { trace("agente: falta lm-agent.elf"); return; }
@@ -993,6 +996,7 @@ static int real_main(int argc, char **argv) {
             case OPT_TABS:   settings.hidetabs = !settings.hidetabs; break;
             case OPT_PAD:    settings.hidepad = !settings.hidepad; break;
             case OPT_BTNS:   settings.hidebtns = !settings.hidebtns; break;
+            case OPT_GAMESND: settings.gamesnd = !settings.gamesnd; break;
             case OPT_CASE:   settings.cases = (settings.cases + change + 3) % 3; break;
             case OPT_SORT:   settings.sort = !settings.sort; build_view(&view); break;
             case OPT_AUTOSTART:
@@ -1147,6 +1151,10 @@ static int real_main(int argc, char **argv) {
     library_bg_update(ren, view.count ? view.items[anim.shown < view.count ? anim.shown : view.sel] : NULL, dt);
     T1("bucle: fondo ok");
     sound_update();
+    {                                   /* 0.86: música del juego seleccionado */
+      const game_t *cg = view.count && view.sel < view.count ? view.items[view.sel] : NULL;
+      sound_game_preview(cg && !cg->is_folder ? cg->title_id : NULL, settings.gamesnd);
+    }
     T1("bucle: sonido ok");
     view.hide_tabs = settings.hidetabs;
     view.hide_pad = settings.hidepad;

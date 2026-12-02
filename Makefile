@@ -20,11 +20,12 @@ APPDIR    := $(OUT)/LauncherMount
 UI_BIN    := $(APPDIR)/launchermount.elf
 AGENT_BIN := $(OUT)/lm-agent.elf
 SETUP_BIN := $(OUT)/setup/lm-setup.elf
-VERSION   ?= 0.85
+VERSION   ?= 0.90
 
-UI_SRCS := src/main.c src/ui.c src/gfx.c src/library.c src/theme.c src/launch.c src/bg.c src/sound.c
+UI_SRCS := src/main.c src/ui.c src/gfx.c src/library.c src/theme.c src/launch.c src/bg.c src/sound.c src/at9dec.c src/dds.c \
+           $(wildcard src/atrac9/*.c)
 
-CFLAGS    := -O2 -Wall -Isrc
+CFLAGS    := -O2 -Wall -Isrc -Isrc/atrac9
 UI_CFLAGS := $(CFLAGS) $(shell $(PKGCONF) --cflags sdl2 SDL2_ttf SDL2_image SDL2_mixer libavformat)
 UI_LIBS   := $(shell $(PKGCONF) --static --libs SDL2_mixer sdl2 SDL2_ttf SDL2_image) -lvorbisfile -lvorbis -logg -lmpg123 \
              $(shell $(PKGCONF) --static --libs libavformat libavcodec libswscale libavutil) -lm

@@ -6,12 +6,14 @@
  * Comprueba estas rutas por FTP en tu consola: pueden variar según el firmware.
  */
 #include "library.h"
+#include "dds.h"
 #include "gfx.h"
 #include <SDL2/SDL_image.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #ifdef LM_NATIVE        /* 0.60: la app no puede leer /user; el agente lo copia aquí */
@@ -68,7 +70,10 @@ static int json_title(const char *json, char *out, size_t outsz) {
 }
 
 static SDL_Surface *load_surf(const char *path) {
-  return exists(path) ? IMG_Load(path) : NULL;
+  size_t n = strlen(path);
+  if (!exists(path)) return NULL;
+  if (n > 4 && !strcasecmp(path + n - 4, ".dds")) return dds_load_scaled(path, 1280);   /* 0.87 */
+  return IMG_Load(path);
 }
 
 /* Crea la textura y libera la superficie. */
@@ -156,6 +161,8 @@ static int add_title(SDL_Renderer *r, game_t *g, const char *meta, const char *i
 
   snprintf(path, sizeof(path), "%s/pic0.png", meta);
   if (!exists(path)) snprintf(path, sizeof(path), "%s/pic1.png", meta);
+  if (!exists(path)) snprintf(path, sizeof(path), "%s/pic0.dds", meta);   /* 0.87: solo .dds (ProsperoEden) */
+  if (!exists(path)) snprintf(path, sizeof(path), "%s/pic1.dds", meta);
   if (exists(path)) snprintf(g->art_path, sizeof(g->art_path), "%s", path);
 
   snprintf(path, sizeof(path), COVERS "/%s.png", id);
@@ -282,6 +289,14 @@ static int bg_worker(void *unused) {
 
     SDL_Surface *art = NULL, *blur = NULL;
     int lum = -1;
+    if (!path[0] && id[0]) {               /* 0.88: el espejo pudo terminar los fondos después de cargar */
+      static const char *cand[] = { "pic0.png", "pic1.png", "pic0.dds", "pic1.dds" };
+      for (int i = 0; i < 4 && !path[0]; i++) {
+        char p2[256];
+        snprintf(p2, sizeof(p2), APPMETA "/%s/%s", id, cand[i]);
+        if (exists(p2)) snprintf(path, sizeof(path), "%s", p2);
+      }
+    }
     if (path[0]) {
       snprintf(cpath, sizeof(cpath), CACHE "/%s.bmp", id);
       if (!(art = load_surf(cpath)) && (art = load_surf(path))) {

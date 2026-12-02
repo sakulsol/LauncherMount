@@ -12,4 +12,7 @@ void        sound_update(void);
 int         sound_song_count(void);
 const char *sound_song_name(int i);
 const char *sound_now_playing(void);
+/* 0.86: música del juego seleccionado (snd0.at9 del espejo). tid NULL o "" = ninguno.
+ * on: activada en Opciones. Se llama cada fotograma; arranca tras un momento quieto. */
+void        sound_game_preview(const char *tid, int on);
 void        sound_shutdown(void);
